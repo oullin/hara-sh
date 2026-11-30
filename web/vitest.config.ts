@@ -1,6 +1,6 @@
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [vue()],
@@ -22,6 +22,8 @@ export default defineConfig({
 			thresholds: { 100: true },
 		},
 		environment: 'jsdom',
+		// Force a full rerun when the lockfile changes, alongside Vitest's defaults.
+		forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/package-lock.json'],
 		include: ['test/**/*.test.ts'],
 		restoreMocks: true,
 	},
