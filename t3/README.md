@@ -1,11 +1,17 @@
 # T3 configuration and recovery
 
-`settings/` holds a reviewed portable snapshot: preferences, keybindings and
-provider templates. The Linear and previous Codex palettes live in `themes/`.
+`settings/` holds a reviewed portable snapshot of preferences, keybindings and
+provider templates. The Linear, Cursor Dark and previous Codex palettes live in
+`themes/`.
 The snapshot omits credentials, account labels, machine paths, project mappings,
 custom vocabulary and free-form instructions. Configure the provider home
 placeholders locally before merging settings; these files are not a drop-in
 replacement for T3's entire state directory.
+
+To restore the appearance, copy `themes/linear.json` and
+`themes/cursor-dark.json` to `~/.t3/userdata/themes/`. In T3 Code's appearance
+settings, select **Follow the system appearance**, the **Linear** light preview
+and the **Cursor Dark** dark preview.
 
 The snapshot binds the desktop server to loopback and keeps Tailscale Serve as
 the optional private route for systems where Tailscale is configured. New T3
