@@ -214,10 +214,10 @@ web/install:
 	cd web && npm install
 
 web/test:
-	cd web && npm test
+	cd web && npm test $(if $(ARGS),-- $(ARGS))
 
 web/coverage:
-	cd web && npm run coverage
+	cd web && npm run coverage $(if $(ARGS),-- $(ARGS))
 
 web/build:
 	cd web && npm run build
@@ -232,7 +232,7 @@ web/deploy:
 
 # What CI runs (.github/workflows/ci.yml). Formatting and lint stay in `make format-all`.
 code/check: code/test code/public
-	cd web && npm run build && npm run coverage
+	cd web && npm run build && npm run coverage $(if $(VITEST_ARGS),-- $(VITEST_ARGS))
 
 # The one fmtkit target (settings in fmtkit.toml); go vet runs for every Go module.
 format-all:

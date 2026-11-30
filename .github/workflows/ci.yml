@@ -1,5 +1,6 @@
-# Runs `make code check` (Go vet and tests, web type-check and 100% coverage),
+# Runs `make code check` (Go vet and tests, web type-check and coverage),
 # the same command as on your computer; runtime/tool tests use Docker.
+# Pull requests filter Vitest with `--changed`; pushes to main run the full suite.
 name: CI
 
 on:
@@ -21,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -38,7 +40,15 @@ jobs:
       - run: npm ci
         working-directory: web
 
-      - run: make code check
+      - name: Run repository checks (changed web tests on PRs)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: make code check VITEST_ARGS="--changed origin/$BASE_REF --passWithNoTests"
+
+      - name: Run repository checks
+        if: github.event_name != 'pull_request'
+        run: make code check
 
       - name: Test the pinned proxy against upstream faults
         run: make code resilience
