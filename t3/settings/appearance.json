@@ -1,6 +1,7 @@
 {
   "appearanceMode": "system",
   "lightTheme": "linear",
-  "darkTheme": "linear",
-  "themeFile": "../themes/linear.json"
+  "darkTheme": "cursor-dark",
+  "lightThemeFile": "../themes/linear.json",
+  "darkThemeFile": "../themes/cursor-dark.json"
 }
