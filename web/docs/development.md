@@ -65,7 +65,7 @@ Use the Node package aliases defined in `web/package.json` for local imports and
 | `internal/stack`    | Compose stack, containerised tools, Tailscale wait, portless      |
 | `internal/clients`  | Client backups, Codex profile/app TOML merge, WebSocket smoke     |
 | `internal/t3`       | T3 Code setup, smoke, executor MCP access, encrypted backups      |
-| `internal/skills`   | Shared skill symlinks for T3 Code, Claude Code, Codex and Cursor  |
+| `internal/skills`   | Shared skill symlinks, git sync and macOS LaunchAgent scheduling  |
 | `internal/panel`    | Management panel build                                            |
 | `internal/hosttest` | Unit test command recorder and temporary host fixture             |
 

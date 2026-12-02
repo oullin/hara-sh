@@ -50,20 +50,38 @@ type skillPlan struct {
 	linked    int
 }
 
-const skillsUsage = "usage: hara skills [--from DIR] [--check] [--replace]"
+const skillsUsage = "usage: hara skills [sync|schedule|unschedule] [--from DIR] [--check] [--replace] [--interval SECONDS]"
 
-// skills links every skill in --from or SKILLS_DIR (either a skills folder or a checkout with
-// .agents/skills, where each skill holds a SKILL.md) into each agent host's user skills folder.
+// Run links every skill in --from, SKILLS_DIR, or $LOCAL_DIR/skills (either a skills folder or a
+// checkout with .agents/skills, where each skill holds a SKILL.md) into each agent host's user
+// skills folder. Subcommands: sync pulls a git-backed source before linking; schedule and
+// unschedule manage a macOS LaunchAgent that runs sync periodically.
 // --check changes nothing and exits 1 when links need work; --replace also repoints symlinks
 // from other folders (real files and directories are never overwritten).
-// Env: SKILLS_DIR, SKILLS_TARGETS (colon-separated folders replacing defaults), T3_CLAUDE_HOME, T3_CURSOR_HOME.
+// Env: SKILLS_DIR, SKILLS_TARGETS (colon-separated folders replacing defaults), T3_CLAUDE_HOME,
+// T3_CURSOR_HOME, T3_ANTIGRAVITY_HOME, T3_HOME.
 func Run(h host.Host, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "sync":
+			return runSync(h, args[1:])
+		case "schedule":
+			return runSchedule(h, args[1:])
+		case "unschedule":
+			return runUnschedule(h, args[1:])
+		}
+	}
+
 	opts, err := parseSkillArgs(args)
 
 	if err != nil {
 		return err
 	}
 
+	return runLink(h, opts)
+}
+
+func runLink(h host.Host, opts skillOptions) error {
 	source, names, err := skillSource(h, opts.from)
 
 	if err != nil {
@@ -163,29 +181,49 @@ func parseSkillArgs(args []string) (skillOptions, error) {
 	return opts, nil
 }
 
-// skillSource resolves --from or SKILLS_DIR to its canonical physical path and discovers skills
-// either directly in that folder or under its .agents/skills subdirectory.
-func skillSource(h host.Host, from string) (string, []string, error) {
+// skillRoot resolves --from, SKILLS_DIR, or the default $LOCAL_DIR/skills checkout to its
+// canonical physical directory.
+func skillRoot(h host.Host, from string) (string, error) {
 	raw := cmp.Or(from, h.Getenv("SKILLS_DIR"))
 
+	if raw == "" && h.State != "" {
+		candidate := filepath.Join(h.State, "skills")
+
+		if host.IsDir(candidate) {
+			raw = candidate
+		}
+	}
+
 	if raw == "" {
-		return "", nil, errors.New(
-			"set SKILLS_DIR or pass --from with the absolute path to your skills folder or checkout",
+		return "", errors.New(
+			"set SKILLS_DIR, pass --from, or keep a checkout at ~/.hara-sh/skills",
 		)
 	}
 
 	if !filepath.IsAbs(raw) {
-		return "", nil, fmt.Errorf("skills source must be an absolute path, not %s", raw)
+		return "", fmt.Errorf("skills source must be an absolute path, not %s", raw)
 	}
 
 	dir, err := filepath.EvalSymlinks(filepath.Clean(raw))
 
 	if err != nil {
-		return "", nil, fmt.Errorf("skills source: %w", err)
+		return "", fmt.Errorf("skills source: %w", err)
 	}
 
 	if !host.IsDir(dir) {
-		return "", nil, fmt.Errorf("skills source %s is not a directory", dir)
+		return "", fmt.Errorf("skills source %s is not a directory", dir)
+	}
+
+	return dir, nil
+}
+
+// skillSource resolves --from, SKILLS_DIR, or $LOCAL_DIR/skills to its canonical physical path and
+// discovers skills either directly in that folder or under its .agents/skills subdirectory.
+func skillSource(h host.Host, from string) (string, []string, error) {
+	dir, err := skillRoot(h, from)
+
+	if err != nil {
+		return "", nil, err
 	}
 
 	names, err := readSkillNames(dir)
@@ -261,6 +299,12 @@ func skillHosts(h host.Host) ([]skillHost, error) {
 		return nil, fmt.Errorf("T3_CURSOR_HOME must be an absolute path, not %s", t3Cursor)
 	}
 
+	t3Antigravity, err := h.T3AntigravityHomes()
+
+	if err != nil {
+		return nil, err
+	}
+
 	// Not CLAUDE_CONFIG_DIR: a Claude session started by T3 Code sets it to the T3 Code home.
 	hosts := []skillHost{
 		{name: "T3 Code Claude", home: t3Claude, dir: filepath.Join(t3Claude, "skills")},
@@ -268,6 +312,20 @@ func skillHosts(h host.Host) ([]skillHost, error) {
 		{name: "Codex, ChatGPT and other agents", home: h.Home, dir: filepath.Join(h.Home, ".agents", "skills")},
 		{name: "Cursor", home: t3Cursor, dir: filepath.Join(t3Cursor, "skills")},
 	}
+
+	for _, profile := range t3Antigravity {
+		hosts = append(hosts, skillHost{
+			name: "T3 Code Antigravity",
+			home: profile,
+			dir:  filepath.Join(profile, "config", "skills"),
+		})
+	}
+
+	hosts = append(hosts, skillHost{
+		name: "Antigravity",
+		home: filepath.Join(h.Home, ".gemini"),
+		dir:  filepath.Join(h.Home, ".gemini", "config", "skills"),
+	})
 
 	return dedupeSkillHosts(hosts), nil
 }

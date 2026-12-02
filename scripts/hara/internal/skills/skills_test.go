@@ -2,7 +2,9 @@ package skills
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -341,14 +343,15 @@ func TestSkillsRejectsUnusableSettings(t *testing.T) {
 	}
 
 	for name, env := range map[string]map[string]string{
-		"no source":          {},
-		"relative source":    {"SKILLS_DIR": "skills"},
-		"file source":        {"SKILLS_DIR": filePath},
-		"no skills":          {"SKILLS_DIR": empty},
-		"relative target":    {"SKILLS_DIR": source, "SKILLS_TARGETS": "tool/skills"},
-		"empty targets":      {"SKILLS_DIR": source, "SKILLS_TARGETS": "::"},
-		"relative t3 claude": {"SKILLS_DIR": source, "T3_CLAUDE_HOME": "claude"},
-		"relative t3 cursor": {"SKILLS_DIR": source, "T3_CURSOR_HOME": "cursor"},
+		"no source":               {},
+		"relative source":         {"SKILLS_DIR": "skills"},
+		"file source":             {"SKILLS_DIR": filePath},
+		"no skills":               {"SKILLS_DIR": empty},
+		"relative target":         {"SKILLS_DIR": source, "SKILLS_TARGETS": "tool/skills"},
+		"empty targets":           {"SKILLS_DIR": source, "SKILLS_TARGETS": "::"},
+		"relative t3 claude":      {"SKILLS_DIR": source, "T3_CLAUDE_HOME": "claude"},
+		"relative t3 cursor":      {"SKILLS_DIR": source, "T3_CURSOR_HOME": "cursor"},
+		"relative t3 antigravity": {"SKILLS_DIR": source, "T3_ANTIGRAVITY_HOME": "antigravity"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := hosttest.New(t, env)
@@ -363,9 +366,153 @@ func TestSkillsRejectsUnusableSettings(t *testing.T) {
 		{"--force"},
 		{"--from"},
 		{"--from="},
+		{"sync", "--check"},
+		{"sync", "--from"},
+		{"sync", "--from="},
+		{"schedule", "--interval", "30"},
+		{"schedule", "--interval=abc"},
+		{"schedule", "--from"},
+		{"schedule", "--unknown"},
+		{"unschedule", "extra"},
 	} {
 		if err := Run(hosttest.New(t, map[string]string{"SKILLS_DIR": source}).Host, args); err == nil {
 			t.Fatalf("skills accepted bad args %v", args)
 		}
+	}
+}
+
+func TestSkillsLinksAntigravityAndDefaultsToStateSkillsDir(t *testing.T) {
+	h := hosttest.New(t, nil)
+	defaultCheckout := filepath.Join(h.State, "skills")
+	writeSkillsAt(t, filepath.Join(defaultCheckout, ".agents", "skills"), "review", "ship")
+
+	resolvedSkills, err := filepath.EvalSymlinks(filepath.Join(defaultCheckout, ".agents", "skills"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t3Profile := filepath.Join(h.Home, ".t3", "userdata", "providers", "antigravity", "profile-1")
+	geminiHome := filepath.Join(h.Home, ".gemini")
+	mkdirs(t, filepath.Join(t3Profile, "antigravity-acp"), geminiHome)
+
+	if err := Run(h.Host, nil); err != nil {
+		t.Fatalf("default state dir link failed: %v", err)
+	}
+
+	for _, dir := range []string{
+		filepath.Join(t3Profile, "config", "skills"),
+		filepath.Join(geminiHome, "config", "skills"),
+		filepath.Join(h.Home, ".agents", "skills"),
+	} {
+		assertLink(t, filepath.Join(dir, "review"), filepath.Join(resolvedSkills, "review"))
+		assertLink(t, filepath.Join(dir, "ship"), filepath.Join(resolvedSkills, "ship"))
+	}
+
+	if err := Run(h.Host, []string{"--check"}); err != nil {
+		t.Fatalf("check after linking Antigravity failed: %v\n%s", err, h.Out)
+	}
+}
+
+func TestSkillsSyncPullsGitRepoAndLinks(t *testing.T) {
+	checkout := t.TempDir()
+	writeSkillsAt(t, filepath.Join(checkout, ".agents", "skills"), "plan")
+
+	resolvedCheckout, err := filepath.EvalSymlinks(checkout)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := hosttest.New(t, map[string]string{"SKILLS_DIR": checkout}, "git")
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
+		if strings.Contains(line, "rev-parse --show-toplevel") {
+			_, _ = cmd.Stdout.Write([]byte(resolvedCheckout + "\n"))
+		}
+
+		return nil
+	}
+
+	if err := Run(h.Host, []string{"sync"}); err != nil {
+		t.Fatalf("skills sync failed: %v", err)
+	}
+
+	hosttest.AssertCalls(
+		t,
+		h.Fake.Calls,
+		"git -C "+resolvedCheckout+" rev-parse --show-toplevel",
+		"git -C "+resolvedCheckout+" pull --ff-only",
+	)
+	assertLink(
+		t,
+		filepath.Join(h.Home, ".agents", "skills", "plan"),
+		filepath.Join(resolvedCheckout, ".agents", "skills", "plan"),
+	)
+}
+
+func TestSkillsSyncSkipsPullForNonGitFolder(t *testing.T) {
+	source := writeSkills(t, "review")
+	h := hosttest.New(t, map[string]string{"SKILLS_DIR": source}, "git")
+	h.Fake.Respond = hosttest.Failing("git -C " + source + " rev-parse --show-toplevel")
+
+	if err := Run(h.Host, []string{"sync"}); err != nil {
+		t.Fatalf("skills sync on plain dir failed: %v", err)
+	}
+
+	if !strings.Contains(h.Out.String(), "not a git repository, skipping pull") {
+		t.Fatalf("expected non-git skip message:\n%s", h.Out)
+	}
+
+	assertLink(t, filepath.Join(h.Home, ".agents", "skills", "review"), filepath.Join(source, "review"))
+}
+
+func TestSkillsScheduleAndUnschedule(t *testing.T) {
+	source := writeSkills(t, "review")
+	h := hosttest.New(t, map[string]string{"SKILLS_DIR": source}, "launchctl")
+
+	if err := Run(h.Host, []string{"schedule", "--interval", "1800", "--replace"}); err != nil {
+		t.Fatalf("skills schedule failed: %v", err)
+	}
+
+	plist := launchAgentPlistPath(h.Home)
+	data, err := os.ReadFile(plist)
+
+	if err != nil {
+		t.Fatalf("plist was not written: %v", err)
+	}
+
+	text := string(data)
+
+	for _, want := range []string{
+		"<string>" + launchAgentLabel + "</string>",
+		"<string>" + filepath.Join(h.Root, "bin", "hara") + "</string>",
+		"<string>sync</string>",
+		"<string>--replace</string>",
+		"<integer>1800</integer>",
+		"<string>" + filepath.Join(h.State, "logs", "skills-sync.log") + "</string>",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("plist missing %q:\n%s", want, text)
+		}
+	}
+
+	domain := fmt.Sprintf("gui/%d", os.Getuid())
+	hosttest.AssertCalls(
+		t,
+		h.Fake.Calls,
+		"launchctl bootout "+domain+" "+plist,
+		"launchctl bootstrap "+domain+" "+plist,
+	)
+
+	h.Fake.Calls = nil
+
+	if err := Run(h.Host, []string{"unschedule"}); err != nil {
+		t.Fatalf("skills unschedule failed: %v", err)
+	}
+
+	hosttest.AssertCalls(t, h.Fake.Calls, "launchctl bootout "+domain+" "+plist)
+
+	if host.Exists(plist) {
+		t.Fatalf("plist still exists after unschedule: %s", plist)
 	}
 }
