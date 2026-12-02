@@ -62,6 +62,7 @@ Use the Node package aliases defined in `web/package.json` for local imports and
 | `stack.go`    | Compose stack, containerised tools, Tailscale wait, portless       |
 | `clients.go`  | `key`, client backups, Codex profile and WebSocket smoke           |
 | `t3.go`       | T3 Code setup and smoke                                            |
+| `skills.go`   | Skill links for T3 Code, Claude Code, Codex and Cursor             |
 | `panel.go`    | Management panel build                                             |
 | `settings.go` | Checkout discovery, `credentials.env` parsing, private directories |
 

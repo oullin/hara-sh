@@ -10,6 +10,7 @@
 //	hara backup claude|codex
 //	hara codex-profile | codex-app | codex-smoke
 //	hara t3 [setup|smoke|executor|backup]
+//	hara skills [--from DIR] [--check] [--replace]
 //	hara panel
 //
 // Env: LOCAL_DIR (private state, default ~/.hara-sh), HARA_PORT, URL, HARA_SECRET_PROVIDER=op, OP_*.
@@ -45,7 +46,7 @@ type host struct {
 	client *http.Client
 }
 
-const usage = "usage: hara up|portless|init|import-op|rotate|status|tools COMMAND|ws-smoke|bench|logs [service]|down|purge|key [field]|backup claude|codex|codex-profile|codex-app|codex-smoke|t3 setup|smoke|executor|backup|panel"
+const usage = "usage: hara up|portless|init|import-op|rotate|status|tools COMMAND|ws-smoke|bench|logs [service]|down|purge|key [field]|backup claude|codex|codex-profile|codex-app|codex-smoke|t3 setup|smoke|executor|backup|skills [--from DIR] [--check] [--replace]|panel"
 
 func main() {
 	err := run(os.Args[1:])
@@ -132,6 +133,8 @@ func (h host) dispatch(args []string) error {
 		return h.codexSmoke()
 	case "t3":
 		return h.t3(rest)
+	case "skills":
+		return h.skills(rest)
 	case "panel":
 		return h.panel()
 	default:

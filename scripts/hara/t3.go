@@ -78,8 +78,8 @@ func (h host) t3Settings() (t3Settings, error) {
 	settings := t3Settings{
 		local:      "http://localhost:" + h.port(),
 		codexHome:  cmp.Or(h.getenv("T3_CODEX_HOME"), filepath.Join(h.home, ".codex-t3-hara")),
-		claudeHome: cmp.Or(h.getenv("T3_CLAUDE_HOME"), filepath.Join(h.home, ".claude-hara")),
-		cursorHome: cmp.Or(h.getenv("T3_CURSOR_HOME"), filepath.Join(h.home, ".cursor")),
+		claudeHome: h.t3ClaudeHome(),
+		cursorHome: h.t3CursorHome(),
 		desktop:    filepath.Join(cmp.Or(h.getenv("T3_HOME"), filepath.Join(h.home, ".t3")), "userdata", "desktop-settings.json"),
 	}
 
@@ -108,6 +108,14 @@ func (h host) t3Settings() (t3Settings, error) {
 	}
 
 	return settings, nil
+}
+
+func (h host) t3ClaudeHome() string {
+	return cmp.Or(h.getenv("T3_CLAUDE_HOME"), filepath.Join(h.home, ".claude-hara"))
+}
+
+func (h host) t3CursorHome() string {
+	return cmp.Or(h.getenv("T3_CURSOR_HOME"), filepath.Join(h.home, ".cursor"))
 }
 
 // caEnv names the certificate authority only when needed; an empty path is not "unset" to every client.

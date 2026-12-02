@@ -89,6 +89,7 @@ These commands run the same Docker tools as above:
 | Codex profile / Codex app    | `make codex profile` / `make codex app`                    |
 | Real Codex transport check   | `make codex smoke`                                         |
 | Prepare / check T3 Code      | `make t3` / `make t3 smoke`                                |
+| Link / check shared skills   | `make skills` / `make skills check`                        |
 | Rotate / import keys         | `make ops keys` / `make ops import-op`                     |
 | Back up host client settings | `make claude backup` / `make codex backup`                 |
 
