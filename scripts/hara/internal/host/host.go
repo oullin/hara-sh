@@ -116,6 +116,35 @@ func (h Host) T3CursorHome() string {
 	return cmp.Or(h.Getenv("T3_CURSOR_HOME"), filepath.Join(h.Home, ".cursor"))
 }
 
+// T3AntigravityHomes returns T3 Code's Antigravity profile directories: T3_ANTIGRAVITY_HOME when
+// set, or every discovered profile under $T3_HOME/userdata/providers/antigravity.
+func (h Host) T3AntigravityHomes() ([]string, error) {
+	if profile := h.Getenv("T3_ANTIGRAVITY_HOME"); profile != "" {
+		if !filepath.IsAbs(profile) {
+			return nil, fmt.Errorf("T3_ANTIGRAVITY_HOME must be an absolute path, not %s", profile)
+		}
+
+		return []string{filepath.Clean(profile)}, nil
+	}
+
+	base := filepath.Join(cmp.Or(h.Getenv("T3_HOME"), filepath.Join(h.Home, ".t3")), "userdata", "providers", "antigravity")
+	entries, err := os.ReadDir(base)
+
+	if err != nil {
+		return nil, nil
+	}
+
+	var profiles []string
+
+	for _, entry := range entries {
+		if entry.IsDir() && IsDir(filepath.Join(base, entry.Name(), "antigravity-acp")) {
+			profiles = append(profiles, filepath.Join(base, entry.Name()))
+		}
+	}
+
+	return profiles, nil
+}
+
 // WritePrivate replaces path atomically with an owner-only file.
 func WritePrivate(path string, content []byte) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".hara-*")

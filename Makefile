@@ -28,8 +28,8 @@ codex_ACTIONS  := run profile app smoke backup
 codex_HELP     := Codex through the proxy over WebSockets (flags in ARGS="..."); profile installs it; app makes it the default in the Codex app config.toml; smoke fails on the HTTP fallback; backup copies client settings outside the repository
 t3_ACTIONS     := setup smoke executor backup
 t3_HELP        := T3 Code: setup prepares providers; smoke checks inference; executor installs MCP access; backup encrypts recovery state into BACKUP_DIR (default this directory)
-skills_ACTIONS := link check
-skills_HELP    := Link skills from FROM or SKILLS_DIR into T3 Code, Claude Code, Codex, ChatGPT and Cursor (REPLACE=1 repoints foreign symlinks; SKILLS_TARGETS replaces targets); check changes nothing
+skills_ACTIONS := link check sync schedule unschedule
+skills_HELP    := Link, check, pull-and-link (sync), or schedule hourly sync for skills from FROM, SKILLS_DIR, or ~/.hara-sh/skills into T3 Code (Claude and Antigravity), Claude Code, Codex, ChatGPT, Cursor and Antigravity (REPLACE=1 repoints foreign symlinks; INTERVAL sets schedule seconds; SKILLS_TARGETS replaces targets)
 ops_ACTIONS    := quota accounts models logs smoke ws-smoke bench keys import-op
 ops_HELP       := Usage per account, accounts, models, server log (LINES), one Claude request (MODEL), WebSockets (IDLE, TS_URL), first-token timing (N, CODEX_MODEL), rotate local keys or import optional 1Password credentials
 web_ACTIONS    := dev install test coverage build docs deploy
@@ -98,7 +98,7 @@ $(HARA): $(HARA_SOURCES)
 	    golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 go build -trimpath -o /out/hara .; \
 	fi
 
-init up portless down purge status logs claude/run claude/backup codex/profile codex/app codex/smoke codex/backup t3/setup t3/smoke t3/executor t3/backup skills/link skills/check code/panel: $(HARA)
+init up portless down purge status logs claude/run claude/backup codex/profile codex/app codex/smoke codex/backup t3/setup t3/smoke t3/executor t3/backup skills/link skills/check skills/sync skills/schedule skills/unschedule code/panel: $(HARA)
 $(addprefix ops/,$(ops_ACTIONS)): $(HARA)
 
 ## --- The Docker Compose stack (Tailscale is optional) -----------------------------------
@@ -169,15 +169,26 @@ t3/executor:
 	@$(HARA) t3 executor
 
 ## --- skills: one skills folder for every agent host ---------------------------------------
-# Links each skill in FROM or SKILLS_DIR (or its .agents/skills subfolder) into the T3 Code Claude
-# home, ~/.claude, ~/.agents (Codex and the ChatGPT Codex app) and ~/.cursor; set SKILLS_DIR in
-# $LOCAL_DIR/credentials.env to keep it private. REPLACE=1 repoints symlinks from other folders.
+# Links each skill in FROM, SKILLS_DIR, or $LOCAL_DIR/skills (or its .agents/skills subfolder) into
+# T3 Code (Claude and Antigravity), ~/.claude, ~/.agents (Codex and the ChatGPT Codex app),
+# ~/.cursor and ~/.gemini/config; set SKILLS_DIR in $LOCAL_DIR/credentials.env to keep a custom path
+# private. REPLACE=1 repoints symlinks from other folders. sync pulls a git-backed source before
+# linking; schedule and unschedule manage a macOS LaunchAgent (INTERVAL defaults to 3600 seconds).
 
 skills/link:
 	@$(HARA) skills $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(ARGS)
 
 skills/check:
 	@$(HARA) skills --check $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(ARGS)
+
+skills/sync:
+	@$(HARA) skills sync $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(ARGS)
+
+skills/schedule:
+	@$(HARA) skills schedule $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(if $(INTERVAL),--interval "$(INTERVAL)") $(ARGS)
+
+skills/unschedule:
+	@$(HARA) skills unschedule $(ARGS)
 
 ## --- ops: requests to the running proxy (URL) ----------------------------------------------
 

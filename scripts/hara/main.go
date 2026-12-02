@@ -11,7 +11,7 @@
 //	hara backup claude|codex
 //	hara codex-profile | codex-app | codex-smoke
 //	hara t3 [setup|smoke|executor|backup]
-//	hara skills [--from DIR] [--check] [--replace]
+//	hara skills [sync|schedule|unschedule] [--from DIR] [--check] [--replace] [--interval SECONDS]
 //	hara panel
 //
 // Env: LOCAL_DIR (private state, default ~/.hara-sh), HARA_PORT, URL, HARA_SECRET_PROVIDER=op, OP_*.
@@ -34,7 +34,7 @@ import (
 	"github.com/oullin/hara-sh/scripts/hara/internal/t3"
 )
 
-const usage = "usage: hara up|portless|init|import-op|rotate|status|tools COMMAND|ws-smoke|bench|logs [service]|down|purge|key [field]|backup claude|codex|codex-profile|codex-app|codex-smoke|t3 setup|smoke|executor|backup|skills [--from DIR] [--check] [--replace]|panel"
+const usage = "usage: hara up|portless|init|import-op|rotate|status|tools COMMAND|ws-smoke|bench|logs [service]|down|purge|key [field]|backup claude|codex|codex-profile|codex-app|codex-smoke|t3 setup|smoke|executor|backup|skills [sync|schedule|unschedule] [--from DIR] [--check] [--replace] [--interval SECONDS]|panel"
 
 func main() {
 	err := run(os.Args[1:])
