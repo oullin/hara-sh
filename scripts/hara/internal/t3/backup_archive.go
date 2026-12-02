@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"archive/tar"

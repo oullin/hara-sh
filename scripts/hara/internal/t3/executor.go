@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"cmp"
@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -29,26 +30,26 @@ var (
 
 // t3Executor configures tools independently of the Hara inference endpoint. Credentials come
 // from a private header file, never command arguments or repository templates.
-func (h host) t3Executor(settings t3Settings) error {
-	endpoint := h.getenv("EXECUTOR_URL")
+func t3Executor(h host.Host, settings t3Settings) error {
+	endpoint := h.Getenv("EXECUTOR_URL")
 
 	if err := validateExecutorURL(endpoint); err != nil {
 		return err
 	}
 
-	name := cmp.Or(h.getenv("EXECUTOR_NAME"), "executor")
+	name := cmp.Or(h.Getenv("EXECUTOR_NAME"), "executor")
 
 	if !executorNamePattern.MatchString(name) {
 		return errors.New("EXECUTOR_NAME must contain only letters, digits, underscores and hyphens")
 	}
 
-	headers, err := executorHeaders(h.getenv("EXECUTOR_HEADERS_FILE"))
+	headers, err := executorHeaders(h.Getenv("EXECUTOR_HEADERS_FILE"))
 
 	if err != nil {
 		return err
 	}
 
-	state := cmp.Or(h.getenv("T3_EXECUTOR_DIR"), filepath.Join(h.home, ".codex", "tools", "t3-executor"))
+	state := cmp.Or(h.Getenv("T3_EXECUTOR_DIR"), filepath.Join(h.Home, ".codex", "tools", "t3-executor"))
 	headerPath := filepath.Join(state, name+".headers")
 	claudePath := filepath.Join(settings.claudeHome, ".claude.json")
 	cursorPath := filepath.Join(settings.cursorHome, "mcp.json")
@@ -87,15 +88,15 @@ func (h host) t3Executor(settings t3Settings) error {
 		filepath.Dir(cursorPath),
 		filepath.Dir(codexPath),
 	} {
-		if err := privateDir(dir, h.root); err != nil {
+		if err := host.PrivateDir(dir, h.Root); err != nil {
 			return err
 		}
 	}
 
 	providers := "Claude, Codex and Cursor"
 
-	if path, content, err := h.executorAntigravityConfig(state, name, endpoint, headerPath); err != nil {
-		h.log("! Skipping Antigravity: %v", err)
+	if path, content, err := executorAntigravityConfig(h, state, name, endpoint, headerPath); err != nil {
+		h.Log("! Skipping Antigravity: %v", err)
 	} else {
 		configs[path] = content
 		configs[headerPath] = executorHeaderText(headers)
@@ -108,8 +109,8 @@ func (h host) t3Executor(settings t3Settings) error {
 		}
 	}
 
-	h.log("Installed %s MCP access for T3 %s. Private backups: %s", name, providers, filepath.Join(state, "backups"))
-	h.log(
+	h.Log("Installed %s MCP access for T3 %s. Private backups: %s", name, providers, filepath.Join(state, "backups"))
+	h.Log(
 		"Start fresh T3 chats. Wait for Claude MCP startup; approve %s in Cursor if prompted. Verify skills and execute in each provider; use Grok in Cursor when other models have exhausted their quota.",
 		name,
 	)
@@ -129,14 +130,14 @@ func executorHeaderText(headers map[string]string) []byte {
 
 // Antigravity is optional: profile, runtime or bridge failures are reported by the caller while
 // the direct HTTP providers continue. Each named connection has its own credential file.
-func (h host) executorAntigravityConfig(state, name, endpoint, headerPath string) (string, []byte, error) {
-	profile, err := h.executorAntigravityHome()
+func executorAntigravityConfig(h host.Host, state, name, endpoint, headerPath string) (string, []byte, error) {
+	profile, err := executorAntigravityHome(h)
 
 	if err != nil {
 		return "", nil, err
 	}
 
-	node, err := h.executorNode()
+	node, err := executorNode(h)
 
 	if err != nil {
 		return "", nil, err
@@ -157,12 +158,12 @@ func (h host) executorAntigravityConfig(state, name, endpoint, headerPath string
 	}
 
 	for _, dir := range []string{filepath.Join(state, "npm-cache"), filepath.Join(state, "auth"), filepath.Dir(path)} {
-		if err := privateDir(dir, h.root); err != nil {
+		if err := host.PrivateDir(dir, h.Root); err != nil {
 			return "", nil, err
 		}
 	}
 
-	if err := h.executorInstall(state, bridge, proxyPath); err != nil {
+	if err := executorInstall(h, state, bridge, proxyPath); err != nil {
 		return "", nil, err
 	}
 
@@ -180,12 +181,12 @@ func validateExecutorURL(endpoint string) error {
 	return nil
 }
 
-func (h host) executorNode() (string, error) {
-	if !h.look("node") || !h.look("npm") {
+func executorNode(h host.Host) (string, error) {
+	if !h.Look("node") || !h.Look("npm") {
 		return "", errors.New("Node.js and npm are required for the Antigravity MCP bridge")
 	}
 
-	node, err := h.output(h.command("node", "-p", "process.execPath"))
+	node, err := h.Output(h.Command("node", "-p", "process.execPath"))
 
 	if err != nil {
 		return "", err
@@ -200,8 +201,8 @@ func (h host) executorNode() (string, error) {
 	return node, nil
 }
 
-func (h host) executorInstall(state, bridge, proxyPath string) error {
-	install := h.command(
+func executorInstall(h host.Host, state, bridge, proxyPath string) error {
+	install := h.Command(
 		"npm",
 		"install",
 		"--prefix",
@@ -213,11 +214,11 @@ func (h host) executorInstall(state, bridge, proxyPath string) error {
 	)
 	install.Env = append(os.Environ(), "npm_config_cache="+filepath.Join(state, "npm-cache"))
 
-	if err := h.call(install); err != nil {
+	if err := h.Call(install); err != nil {
 		return err
 	}
 
-	if !exists(proxyPath) {
+	if !host.Exists(proxyPath) {
 		return errors.New("the MCP bridge installation did not produce proxy.js")
 	}
 
@@ -281,16 +282,16 @@ func validExecutorHeaderValue(value string) bool {
 	return true
 }
 
-func (h host) executorAntigravityHome() (string, error) {
-	if profile := h.getenv("T3_ANTIGRAVITY_HOME"); profile != "" {
-		if !isDir(profile) {
+func executorAntigravityHome(h host.Host) (string, error) {
+	if profile := h.Getenv("T3_ANTIGRAVITY_HOME"); profile != "" {
+		if !host.IsDir(profile) {
 			return "", errors.New("T3_ANTIGRAVITY_HOME must name an existing T3 Antigravity profile")
 		}
 
 		return profile, nil
 	}
 
-	base := filepath.Join(cmp.Or(h.getenv("T3_HOME"), filepath.Join(h.home, ".t3")), "userdata", "providers", "antigravity")
+	base := filepath.Join(cmp.Or(h.Getenv("T3_HOME"), filepath.Join(h.Home, ".t3")), "userdata", "providers", "antigravity")
 	entries, err := os.ReadDir(base)
 
 	if err != nil {
@@ -300,7 +301,7 @@ func (h host) executorAntigravityHome() (string, error) {
 	var profiles []string
 
 	for _, entry := range entries {
-		if entry.IsDir() && isDir(filepath.Join(base, entry.Name(), "antigravity-acp")) {
+		if entry.IsDir() && host.IsDir(filepath.Join(base, entry.Name(), "antigravity-acp")) {
 			profiles = append(profiles, filepath.Join(base, entry.Name()))
 		}
 	}
@@ -389,10 +390,10 @@ func executorWrite(path string, content []byte, backups string) error {
 		id := sha256.Sum256([]byte(path))
 		backup := filepath.Join(backups, fmt.Sprintf("%x-%s", id[:8], time.Now().UTC().Format("20060102T150405.000000000")))
 
-		if err := writePrivate(backup, previous); err != nil {
+		if err := host.WritePrivate(backup, previous); err != nil {
 			return err
 		}
 	}
 
-	return writePrivate(path, append(content, '\n'))
+	return host.WritePrivate(path, append(content, '\n'))
 }

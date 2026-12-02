@@ -1,22 +1,25 @@
-package main
+// Package panel builds the patched upstream management panel into panel/management.html.
+package panel
 
 import (
 	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
 )
 
-// panel builds the management panel the proxy serves at /management.html: the upstream Management
+// Build builds the management panel the proxy serves at /management.html: the upstream Management
 // Center at PANEL_TAG plus panel/ledger.patch (the quota Ledger view). It writes panel/management.html;
 // commit it, then `make up` (local/compose.yaml mounts it). Needs git and bun. To move to a newer
 // upstream panel, bump PANEL_TAG; if the patch no longer applies, rebase it on the new tag and
 // regenerate panel/ledger.patch.
-func (h host) panel() error {
-	repo := cmp.Or(h.getenv("PANEL_REPO"), "https://github.com/router-for-me/Cli-Proxy-API-Management-Center")
-	tag := cmp.Or(h.getenv("PANEL_TAG"), "v1.25.3")
+func Build(h host.Host) error {
+	repo := cmp.Or(h.Getenv("PANEL_REPO"), "https://github.com/router-for-me/Cli-Proxy-API-Management-Center")
+	tag := cmp.Or(h.Getenv("PANEL_TAG"), "v1.25.3")
 
-	if !h.look("bun") {
+	if !h.Look("bun") {
 		return errors.New("bun is required (brew install oven-sh/bun/bun)")
 	}
 
@@ -28,9 +31,9 @@ func (h host) panel() error {
 
 	defer os.RemoveAll(dir)
 
-	h.log("cloning %s@%s", repo, tag)
+	h.Log("cloning %s@%s", repo, tag)
 
-	if err := h.call(h.command(
+	if err := h.Call(h.Command(
 		"git",
 		"-c",
 		"advice.detachedHead=false",
@@ -46,27 +49,27 @@ func (h host) panel() error {
 		return err
 	}
 
-	h.log("applying panel/ledger.patch")
+	h.Log("applying panel/ledger.patch")
 
-	if err := h.call(
-		h.command("git", "-C", dir, "apply", "--whitespace=nowarn", filepath.Join(h.root, "panel", "ledger.patch")),
+	if err := h.Call(
+		h.Command("git", "-C", dir, "apply", "--whitespace=nowarn", filepath.Join(h.Root, "panel", "ledger.patch")),
 	); err != nil {
 		return err
 	}
 
-	h.log("building")
+	h.Log("building")
 
-	install := h.command("bun", "install", "--frozen-lockfile")
+	install := h.Command("bun", "install", "--frozen-lockfile")
 	install.Dir, install.Stdout = dir, nil
 
-	if err := h.call(install); err != nil {
+	if err := h.Call(install); err != nil {
 		return err
 	}
 
-	build := h.command("bun", "run", "build")
+	build := h.Command("bun", "run", "build")
 	build.Dir, build.Stdout, build.Env = dir, nil, append(os.Environ(), "VERSION="+tag+"+ledger")
 
-	if err := h.call(build); err != nil {
+	if err := h.Call(build); err != nil {
 		return err
 	}
 
@@ -76,11 +79,11 @@ func (h host) panel() error {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(h.root, "panel", "management.html"), html, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(h.Root, "panel", "management.html"), html, 0o644); err != nil {
 		return err
 	}
 
-	h.log("wrote panel/management.html (%d bytes)", len(html))
+	h.Log("wrote panel/management.html (%d bytes)", len(html))
 
 	return nil
 }

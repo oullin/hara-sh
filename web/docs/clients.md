@@ -105,6 +105,31 @@ This consumes provider usage. T3 Code's Tailscale HTTPS uses port 8443 because p
 
 To add tools independently of model inference, see [Connect Executor](./executor). `make t3 executor` configures authenticated MCP access for Claude, Codex, Cursor and Antigravity without changing their model endpoint.
 
+### Share skills
+
+T3 Code's Claude instance reads skills from its own config directory, not from `~/.claude`. `make skills` links one folder of skills into every agent on this computer, so they all load the same set. Each skill is a directory with a `SKILL.md`, located either directly in the folder or under its `.agents/skills` subdirectory. Name the folder or checkout with an absolute path in `FROM`, in your shell, or in the private [host helper settings](./configuration#host-helper-settings), so it stays out of Git:
+
+```bash
+SKILLS_DIR=/path/to/skills
+```
+
+```bash
+make skills
+make skills check
+make skills FROM=/path/to/checkout REPLACE=1
+```
+
+| Host                                    | Folder                                               |
+| --------------------------------------- | ---------------------------------------------------- |
+| T3 Code Claude                          | `~/.claude-hara/skills`, or `$T3_CLAUDE_HOME/skills` |
+| Claude Code                             | `~/.claude/skills`                                   |
+| Codex, the ChatGPT Codex app and others | `~/.agents/skills`                                   |
+| Cursor                                  | `~/.cursor/skills`, or `$T3_CURSOR_HOME/skills`      |
+
+T3 Code Claude, Claude Code and Cursor are skipped when their home folder does not exist; `~/.agents/skills` is always created as the shared user folder. The T3 Code Codex home needs no copy, because Codex also reads `~/.agents/skills`. To link into other agents instead, set `SKILLS_TARGETS` to their skills folders, as absolute paths separated by `:`; it replaces the list above. A target that resolves to the source folder itself is skipped.
+
+Each skill becomes a symbolic link to the source folder, so editing or pulling that folder updates every host at once. Running it again changes nothing. It removes a link it made when the skill is gone from the source, and repoints a link into the source that names another skill. Symlinks into another folder are kept and reported by default; pass `REPLACE=1` (or `--replace`) to repoint them, and combine with `make skills check REPLACE=1` to preview the changes first. Real files and directories are never overwritten. `make skills check` changes nothing and fails when a link is missing or stale.
+
 ### Pair a phone
 
 A phone or second computer connects to T3 Code's own server, not to Hara. That server listens on port 3773, and Tailscale HTTPS publishes it on port 8443:

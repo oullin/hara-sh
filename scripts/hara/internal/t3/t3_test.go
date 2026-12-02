@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"encoding/json"
@@ -11,18 +11,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/clients"
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
+	"github.com/oullin/hara-sh/scripts/hara/internal/hosttest"
 )
 
 const t3Template = "model_provider = \"hara-proxy\"\nbase_url = \"http://localhost:8317/v1\"\nauth.command = \"" +
-	keyPlaceholder + "\"\n"
+	clients.KeyPlaceholder + "\"\n"
 
-func newT3Host(t *testing.T, env map[string]string, installed ...string) testHost {
+func newT3Host(t *testing.T, env map[string]string, installed ...string) hosttest.Host {
 	t.Helper()
 
-	h := newTestHost(t, env, installed...)
+	h := hosttest.New(t, env, installed...)
 
 	for path, content := range map[string]string{"codex/proxy.config.toml": t3Template, "bin/hara": ""} {
-		if err := os.WriteFile(filepath.Join(h.root, path), []byte(content), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(h.Root, path), []byte(content), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +37,7 @@ func newT3Host(t *testing.T, env map[string]string, installed ...string) testHos
 func TestT3PicksTheProxyAddress(t *testing.T) {
 	h := newT3Host(t, map[string]string{"T3_URL": "https://cliproxy.example.ts.net/"}, "portless")
 
-	if settings, err := h.t3Settings(); err != nil || settings.url != "https://cliproxy.example.ts.net" ||
+	if settings, err := loadSettings(h.Host); err != nil || settings.url != "https://cliproxy.example.ts.net" ||
 		settings.ca != "" {
 		t.Fatalf("T3_URL: %+v, %v", settings, err)
 	}
@@ -41,11 +45,11 @@ func TestT3PicksTheProxyAddress(t *testing.T) {
 	env := map[string]string{"HARA_PORT": "9000"}
 	h = newT3Host(t, env, "portless")
 
-	if settings, _ := h.t3Settings(); settings.url != "http://localhost:9000" || settings.ca != "" {
+	if settings, _ := loadSettings(h.Host); settings.url != "http://localhost:9000" || settings.ca != "" {
 		t.Fatalf("portless without its certificate authority: %+v", settings)
 	}
 
-	ca := filepath.Join(h.home, ".portless", "ca.pem")
+	ca := filepath.Join(h.Home, ".portless", "ca.pem")
 
 	if err := os.MkdirAll(filepath.Dir(ca), 0o700); err != nil {
 		t.Fatal(err)
@@ -55,36 +59,36 @@ func TestT3PicksTheProxyAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if settings, _ := h.t3Settings(); settings.url != "http://localhost:9000" || settings.ca != "" {
+	if settings, _ := loadSettings(h.Host); settings.url != "http://localhost:9000" || settings.ca != "" {
 		t.Fatalf("portless without LAN opt-in: %+v", settings)
 	}
 
 	env["HARA_LAN"] = "1"
 
-	if settings, _ := h.t3Settings(); settings.url != "https://hara.local" || settings.ca != ca {
+	if settings, _ := loadSettings(h.Host); settings.url != "https://hara.local" || settings.ca != ca {
 		t.Fatalf("portless: %+v", settings)
 	}
 
-	if _, err := newT3Host(t, map[string]string{"T3_TAILSCALE_PORT": "443x"}).t3Settings(); err == nil {
+	if _, err := loadSettings(newT3Host(t, map[string]string{"T3_TAILSCALE_PORT": "443x"}).Host); err == nil {
 		t.Fatal("accepted an invalid Tailscale port")
 	}
 
-	if err := h.dispatch([]string{"t3", "nope"}); err == nil {
+	if err := Run(h.Host, []string{"nope"}); err == nil {
 		t.Fatal("accepted an unknown t3 action")
 	}
 }
 
 func TestT3SetupWritesTheCodexHomeAndTailscalePort(t *testing.T) {
 	h := newT3Host(t, map[string]string{"T3_URL": "https://hara.local"})
-	desktop := filepath.Join(h.home, ".t3", "userdata", "desktop-settings.json")
+	desktop := filepath.Join(h.Home, ".t3", "userdata", "desktop-settings.json")
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(h.out.String(), "T3 Code desktop settings not found") ||
-		!strings.Contains(h.out.String(), "ca.pem is missing") {
-		t.Fatalf("output: %s", h.out)
+	if !strings.Contains(h.Out.String(), "T3 Code desktop settings not found") ||
+		!strings.Contains(h.Out.String(), "ca.pem is missing") {
+		t.Fatalf("output: %s", h.Out)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(desktop), 0o700); err != nil {
@@ -97,16 +101,16 @@ func TestT3SetupWritesTheCodexHomeAndTailscalePort(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.out.Reset()
+	h.Out.Reset()
 
-	if err := h.dispatch([]string{"t3", "setup"}); err != nil {
+	if err := Run(h.Host, []string{"setup"}); err != nil {
 		t.Fatal(err)
 	}
 
-	config, _ := os.ReadFile(filepath.Join(h.home, ".codex-t3-hara", "config.toml"))
+	config, _ := os.ReadFile(filepath.Join(h.Home, ".codex-t3-hara", "config.toml"))
 
 	if !strings.Contains(string(config), "base_url = \"https://hara.local/v1\"\n") ||
-		!strings.Contains(string(config), filepath.Join(h.root, "bin", "hara")) {
+		!strings.Contains(string(config), filepath.Join(h.Root, "bin", "hara")) {
 		t.Errorf("Codex config: %s", config)
 	}
 
@@ -126,12 +130,12 @@ func TestT3SetupWritesTheCodexHomeAndTailscalePort(t *testing.T) {
 	for _, want := range []string{
 		"T3 Code serves Tailscale HTTPS on port 8443",
 		"ANTHROPIC_BASE_URL     https://hara.local\n",
-		filepath.Join(h.root, "bin", "hara") + " key claude-api-key",
-		"NODE_EXTRA_CA_CERTS    " + filepath.Join(h.home, ".portless", "ca.pem"),
+		filepath.Join(h.Root, "bin", "hara") + " key claude-api-key",
+		"NODE_EXTRA_CA_CERTS    " + filepath.Join(h.Home, ".portless", "ca.pem"),
 		"CODEX_CA_CERTIFICATE   ",
 	} {
-		if !strings.Contains(h.out.String(), want) {
-			t.Errorf("output is missing %q:\n%s", want, h.out)
+		if !strings.Contains(h.Out.String(), want) {
+			t.Errorf("output is missing %q:\n%s", want, h.Out)
 		}
 	}
 
@@ -141,36 +145,36 @@ func TestT3SetupWritesTheCodexHomeAndTailscalePort(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.out.Reset()
+	h.Out.Reset()
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	if content, _ := os.ReadFile(desktop); string(content) != current ||
-		!strings.Contains(h.out.String(), "already serves Tailscale HTTPS on port 8443") {
-		t.Errorf("rewrote desktop settings that already had the port: %s\n%s", content, h.out)
+		!strings.Contains(h.Out.String(), "already serves Tailscale HTTPS on port 8443") {
+		t.Errorf("rewrote desktop settings that already had the port: %s\n%s", content, h.Out)
 	}
 
 	if err := os.WriteFile(desktop, []byte(`[]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3"}); err == nil {
+	if err := Run(h.Host, nil); err == nil {
 		t.Error("rewrote desktop settings that are not a JSON object")
 	}
 }
 
 func TestT3SetupHidesCursorAttribution(t *testing.T) {
 	h := newT3Host(t, nil)
-	path := filepath.Join(h.home, ".cursor", "cli-config.json")
+	path := filepath.Join(h.Home, ".cursor", "cli-config.json")
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if exists(path) || !strings.Contains(h.out.String(), "Cursor config not found") {
-		t.Fatalf("created a Cursor config the CLI had not written:\n%s", h.out)
+	if host.Exists(path) || !strings.Contains(h.Out.String(), "Cursor config not found") {
+		t.Fatalf("created a Cursor config the CLI had not written:\n%s", h.Out)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -181,7 +185,7 @@ func TestT3SetupHidesCursorAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,17 +200,17 @@ func TestT3SetupHidesCursorAttribution(t *testing.T) {
 		t.Errorf("Cursor config: %s", content)
 	}
 
-	if !strings.Contains(h.out.String(), "Cursor commits and pull requests carry no attribution") {
-		t.Errorf("output: %s", h.out)
+	if !strings.Contains(h.Out.String(), "Cursor commits and pull requests carry no attribution") {
+		t.Errorf("output: %s", h.Out)
 	}
 }
 
 func TestT3SetupHidesClaudeAttribution(t *testing.T) {
 	h := newT3Host(t, nil)
-	path := filepath.Join(h.home, ".claude-hara", "settings.json")
+	path := filepath.Join(h.Home, ".claude-hara", "settings.json")
 	hidden := map[string]any{"commit": "", "pr": "", "sessionUrl": false}
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -222,15 +226,15 @@ func TestT3SetupHidesClaudeAttribution(t *testing.T) {
 		t.Errorf("Claude settings mode = %v", info.Mode().Perm())
 	}
 
-	if !strings.Contains(h.out.String(), "carry no attribution") {
-		t.Errorf("output: %s", h.out)
+	if !strings.Contains(h.Out.String(), "carry no attribution") {
+		t.Errorf("output: %s", h.Out)
 	}
 
 	if err := os.WriteFile(path, []byte(`{"model":"opus","disabledMcpjsonServers":["executor"]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -249,22 +253,22 @@ func TestT3SetupHidesClaudeAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.out.Reset()
+	h.Out.Reset()
 
-	if err := h.dispatch([]string{"t3"}); err != nil {
+	if err := Run(h.Host, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	if content, _ := os.ReadFile(path); string(content) != custom ||
-		!strings.Contains(h.out.String(), "already configured") {
-		t.Errorf("replaced an existing attribution: %s\n%s", content, h.out)
+		!strings.Contains(h.Out.String(), "already configured") {
+		t.Errorf("replaced an existing attribution: %s\n%s", content, h.Out)
 	}
 
 	if err := os.WriteFile(path, []byte(`[]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3"}); err == nil {
+	if err := Run(h.Host, nil); err == nil {
 		t.Error("rewrote Claude settings that are not a JSON object")
 	}
 }
@@ -276,20 +280,20 @@ func TestT3Smoke(t *testing.T) {
 	port := strings.TrimPrefix(healthy.URL, "http://127.0.0.1:")
 	env := map[string]string{"HARA_PORT": port, "MODEL": "claude-test"}
 
-	if err := newT3Host(t, env).dispatch([]string{"t3", "smoke"}); err == nil ||
+	if err := Run(newT3Host(t, env).Host, []string{"smoke"}); err == nil ||
 		!strings.Contains(err.Error(), "run: make t3") {
 		t.Fatalf("smoke ran without the Codex home: %v", err)
 	}
 
 	h := newT3Host(t, env, "claude")
-	codexHome := filepath.Join(h.home, ".codex-t3-hara")
+	codexHome := filepath.Join(h.Home, ".codex-t3-hara")
 
-	if err := h.dispatch([]string{"t3", "setup"}); err != nil {
+	if err := Run(h.Host, []string{"setup"}); err != nil {
 		t.Fatal(err)
 	}
 
-	h.fake.calls = nil
-	h.fake.respond = func(line string, cmd *exec.Cmd) error {
+	h.Fake.Calls = nil
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 		switch {
 		case strings.HasSuffix(line, "tools key claude-api-key"):
 			fmt.Fprintln(cmd.Stdout, "client-key-value")
@@ -300,14 +304,14 @@ func TestT3Smoke(t *testing.T) {
 		return nil
 	}
 
-	if err := h.dispatch([]string{"t3", "smoke"}); err != nil {
+	if err := Run(h.Host, []string{"smoke"}); err != nil {
 		t.Fatal(err)
 	}
 
 	claude := "claude -p --model claude-test Reply with exactly: pong"
 	codex := "codex exec --skip-git-repo-check Reply with exactly: pong"
-	assertCalls(t, h.fake.calls,
-		"docker image inspect "+toolsImage,
+	hosttest.AssertCalls(t, h.Fake.Calls,
+		"docker image inspect hara-tools:local",
 		"compose run --rm --no-deps -T tools key claude-api-key",
 		claude,
 		codex,
@@ -317,54 +321,54 @@ func TestT3Smoke(t *testing.T) {
 		"ANTHROPIC_AUTH_TOKEN=client-key-value",
 		"ANTHROPIC_API_KEY=",
 		"ANTHROPIC_BASE_URL=http://localhost:" + port,
-		"CLAUDE_CONFIG_DIR=" + filepath.Join(h.home, ".claude-hara"),
+		"CLAUDE_CONFIG_DIR=" + filepath.Join(h.Home, ".claude-hara"),
 	} {
-		if !slices.Contains(h.fake.envs[claude], want) {
+		if !slices.Contains(h.Fake.Envs[claude], want) {
 			t.Errorf("Claude environment is missing %s", want)
 		}
 	}
 
-	if !slices.Contains(h.fake.envs[codex], "CODEX_HOME="+codexHome) || slices.ContainsFunc(
-		h.fake.envs[codex],
+	if !slices.Contains(h.Fake.Envs[codex], "CODEX_HOME="+codexHome) || slices.ContainsFunc(
+		h.Fake.Envs[codex],
 		func(value string) bool { return strings.HasPrefix(value, "CODEX_CA_CERTIFICATE=") },
 	) {
-		t.Errorf("Codex environment: %v", h.fake.envs[codex])
+		t.Errorf("Codex environment: %v", h.Fake.Envs[codex])
 	}
 
-	if !strings.Contains(h.out.String(), "ok: Claude answered pong") || !strings.Contains(
-		h.out.String(),
+	if !strings.Contains(h.Out.String(), "ok: Claude answered pong") || !strings.Contains(
+		h.Out.String(),
 		"ok: Codex answered pong over the WebSocket ("+filepath.Join(codexHome, "config.toml"),
 	) {
-		t.Errorf("output: %s", h.out)
+		t.Errorf("output: %s", h.Out)
 	}
 
 	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("[tui]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	h.fake.calls = nil
+	h.Fake.Calls = nil
 
-	if err := h.dispatch([]string{"t3", "smoke"}); err == nil || !strings.Contains(
+	if err := Run(h.Host, []string{"smoke"}); err == nil || !strings.Contains(
 		err.Error(),
 		`does not route Codex through Hara (model_provider is "", want "hara-proxy"); run: make t3`,
 	) {
 		t.Errorf("smoke accepted a Codex home without the Hara provider: %v", err)
 	}
 
-	if slices.Contains(h.fake.calls, codex) {
-		t.Errorf("smoke sent a Codex turn: %v", h.fake.calls)
+	if slices.Contains(h.Fake.Calls, codex) {
+		t.Errorf("smoke sent a Codex turn: %v", h.Fake.Calls)
 	}
 
 	skip := newT3Host(t, env)
 
-	if err := skip.dispatch([]string{"t3", "setup"}); err != nil {
+	if err := Run(skip.Host, []string{"setup"}); err != nil {
 		t.Fatal(err)
 	}
 
-	skip.fake.respond = func(_ string, cmd *exec.Cmd) error { fmt.Fprintln(cmd.Stdout, "pong"); return nil }
+	skip.Fake.Respond = func(_ string, cmd *exec.Cmd) error { fmt.Fprintln(cmd.Stdout, "pong"); return nil }
 
-	if err := skip.dispatch([]string{"t3", "smoke"}); err != nil ||
-		!strings.Contains(skip.out.String(), "claude is not installed") {
-		t.Fatalf("err %v, output %s", err, skip.out)
+	if err := Run(skip.Host, []string{"smoke"}); err != nil ||
+		!strings.Contains(skip.Out.String(), "claude is not installed") {
+		t.Fatalf("err %v, output %s", err, skip.Out)
 	}
 }

@@ -13,13 +13,13 @@ export OP_ACCOUNT OP_VAULT OP_ITEM_NAME
 
 # The host helper reads private local state; HARA_SECRET_PROVIDER=op opts into 1Password.
 HARA         = $(CURDIR)/bin/hara
-HARA_SOURCES = $(filter-out %_test.go,$(wildcard scripts/hara/*.go)) scripts/hara/go.mod scripts/hara/go.sum
+HARA_SOURCES = $(filter-out %_test.go scripts/hara/internal/hosttest/%,$(wildcard scripts/hara/*.go scripts/hara/internal/*/*.go)) scripts/hara/go.mod scripts/hara/go.sum
 API_KEY      = $$($(HARA) key claude-api-key)
 # hara.local uses the portless certificate authority; Node-based clients need it named.
 PORTLESS_CA = $(wildcard $(HOME)/.portless/ca.pem)
 
 # Each area lists its actions, the first being the default, and one line of help.
-AREAS    := claude codex t3 ops web code
+AREAS    := claude codex t3 skills ops web code
 SERVICES := proxy ingress tailscale quota
 
 claude_ACTIONS := run backup
@@ -28,6 +28,8 @@ codex_ACTIONS  := run profile app smoke backup
 codex_HELP     := Codex through the proxy over WebSockets (flags in ARGS="..."); profile installs it; app makes it the default in the Codex app config.toml; smoke fails on the HTTP fallback; backup copies client settings outside the repository
 t3_ACTIONS     := setup smoke executor backup
 t3_HELP        := T3 Code: setup prepares providers; smoke checks inference; executor installs MCP access; backup encrypts recovery state into BACKUP_DIR (default this directory)
+skills_ACTIONS := link check
+skills_HELP    := Link skills from FROM or SKILLS_DIR into T3 Code, Claude Code, Codex, ChatGPT and Cursor (REPLACE=1 repoints foreign symlinks; SKILLS_TARGETS replaces targets); check changes nothing
 ops_ACTIONS    := quota accounts models logs smoke ws-smoke bench keys import-op
 ops_HELP       := Usage per account, accounts, models, server log (LINES), one Claude request (MODEL), WebSockets (IDLE, TS_URL), first-token timing (N, CODEX_MODEL), rotate local keys or import optional 1Password credentials
 web_ACTIONS    := dev install test coverage build docs deploy
@@ -96,7 +98,7 @@ $(HARA): $(HARA_SOURCES)
 	    golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 go build -trimpath -o /out/hara .; \
 	fi
 
-init up portless down purge status logs claude/run claude/backup codex/profile codex/app codex/smoke codex/backup t3/setup t3/smoke t3/executor t3/backup code/panel: $(HARA)
+init up portless down purge status logs claude/run claude/backup codex/profile codex/app codex/smoke codex/backup t3/setup t3/smoke t3/executor t3/backup skills/link skills/check code/panel: $(HARA)
 $(addprefix ops/,$(ops_ACTIONS)): $(HARA)
 
 ## --- The Docker Compose stack (Tailscale is optional) -----------------------------------
@@ -165,6 +167,17 @@ t3/backup:
 
 t3/executor:
 	@$(HARA) t3 executor
+
+## --- skills: one skills folder for every agent host ---------------------------------------
+# Links each skill in FROM or SKILLS_DIR (or its .agents/skills subfolder) into the T3 Code Claude
+# home, ~/.claude, ~/.agents (Codex and the ChatGPT Codex app) and ~/.cursor; set SKILLS_DIR in
+# $LOCAL_DIR/credentials.env to keep it private. REPLACE=1 repoints symlinks from other folders.
+
+skills/link:
+	@$(HARA) skills $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(ARGS)
+
+skills/check:
+	@$(HARA) skills --check $(if $(FROM),--from "$(FROM)") $(if $(REPLACE),--replace) $(ARGS)
 
 ## --- ops: requests to the running proxy (URL) ----------------------------------------------
 

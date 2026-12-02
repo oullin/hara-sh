@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"encoding/json/v2"
@@ -10,21 +10,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
+	"github.com/oullin/hara-sh/scripts/hara/internal/hosttest"
 	"github.com/pelletier/go-toml/v2"
 )
 
-func executorTestHost(t *testing.T) (testHost, map[string]string, string) {
+func executorTestHost(t *testing.T) (hosttest.Host, map[string]string, string) {
 	t.Helper()
 
 	env := map[string]string{"EXECUTOR_URL": "https://executor.example/mcp"}
 	h := newT3Host(t, env, "node", "npm")
-	profile := filepath.Join(h.home, ".t3", "userdata", "providers", "antigravity", "profile", "antigravity-acp")
+	profile := filepath.Join(h.Home, ".t3", "userdata", "providers", "antigravity", "profile", "antigravity-acp")
 
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	header := filepath.Join(h.home, "headers.txt")
+	header := filepath.Join(h.Home, "headers.txt")
 	env["EXECUTOR_HEADERS_FILE"] = header
 
 	if err := os.WriteFile(header, []byte(
@@ -33,14 +35,14 @@ func executorTestHost(t *testing.T) (testHost, map[string]string, string) {
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3", "setup"}); err != nil {
+	if err := Run(h.Host, []string{"setup"}); err != nil {
 		t.Fatal(err)
 	}
 
-	h.fake.calls = nil
-	h.fake.respond = func(line string, cmd *exec.Cmd) error {
+	h.Fake.Calls = nil
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 		if strings.HasPrefix(line, "node ") {
-			fmt.Fprintln(cmd.Stdout, filepath.Join(h.home, "node"))
+			fmt.Fprintln(cmd.Stdout, filepath.Join(h.Home, "node"))
 		}
 
 		if strings.HasPrefix(line, "npm install ") {
@@ -62,8 +64,8 @@ func executorTestHost(t *testing.T) (testHost, map[string]string, string) {
 
 func TestExecutorSetupPreservesProvidersAndSecretsStayPrivate(t *testing.T) {
 	h, _, profile := executorTestHost(t)
-	claude := filepath.Join(h.home, ".claude-hara", ".claude.json")
-	cursor := filepath.Join(h.home, ".cursor", "mcp.json")
+	claude := filepath.Join(h.Home, ".claude-hara", ".claude.json")
+	cursor := filepath.Join(h.Home, ".cursor", "mcp.json")
 
 	for _, path := range []string{claude, cursor} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -77,7 +79,7 @@ func TestExecutorSetupPreservesProvidersAndSecretsStayPrivate(t *testing.T) {
 		}
 	}
 
-	codex := filepath.Join(h.home, ".codex-t3-hara", "config.toml")
+	codex := filepath.Join(h.Home, ".codex-t3-hara", "config.toml")
 	initial, _ := os.ReadFile(codex)
 	initial = append(initial, []byte("\n[mcp_servers.other]\ncommand = 'keep'\n")...)
 
@@ -86,7 +88,7 @@ func TestExecutorSetupPreservesProvidersAndSecretsStayPrivate(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := h.dispatch([]string{"t3", "executor"}); err != nil {
+		if err := Run(h.Host, []string{"executor"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,7 +134,7 @@ func TestExecutorSetupPreservesProvidersAndSecretsStayPrivate(t *testing.T) {
 		t.Fatal("Antigravity must use the authenticated stdio bridge without secrets in its args")
 	}
 
-	state := filepath.Join(h.home, ".codex", "tools", "t3-executor")
+	state := filepath.Join(h.Home, ".codex", "tools", "t3-executor")
 	entries, _ := os.ReadDir(filepath.Join(state, "backups"))
 
 	if len(entries) != 8 {
@@ -147,7 +149,7 @@ func TestExecutorSetupPreservesProvidersAndSecretsStayPrivate(t *testing.T) {
 		}
 	}
 
-	for _, output := range []string{h.out.String(), h.errOut.String(), strings.Join(h.fake.calls, "\n")} {
+	for _, output := range []string{h.Out.String(), h.ErrOut.String(), strings.Join(h.Fake.Calls, "\n")} {
 		if strings.Contains(output, "fixture-secret") || strings.Contains(output, "fixture-client") {
 			t.Fatal("credentials leaked into output or process arguments")
 		}
@@ -158,7 +160,7 @@ func TestExecutorPreflightRejectsInvalidConfigurationWithoutClientWrites(t *test
 	for _, scenario := range []string{"url", "name", "headers", "json", "toml", "private-state"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, env, profile := executorTestHost(t)
-			codex := filepath.Join(h.home, ".codex-t3-hara", "config.toml")
+			codex := filepath.Join(h.Home, ".codex-t3-hara", "config.toml")
 
 			switch scenario {
 			case "url":
@@ -172,7 +174,7 @@ func TestExecutorPreflightRejectsInvalidConfigurationWithoutClientWrites(t *test
 					t.Fatal(err)
 				}
 			case "json":
-				path := filepath.Join(h.home, ".cursor", "mcp.json")
+				path := filepath.Join(h.Home, ".cursor", "mcp.json")
 
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
@@ -186,19 +188,19 @@ func TestExecutorPreflightRejectsInvalidConfigurationWithoutClientWrites(t *test
 					t.Fatal(err)
 				}
 			case "private-state":
-				env["T3_EXECUTOR_DIR"] = filepath.Join(h.root, "private")
+				env["T3_EXECUTOR_DIR"] = filepath.Join(h.Root, "private")
 			}
 
 			before, _ := os.ReadFile(codex)
 
-			if err := h.dispatch([]string{"t3", "executor"}); err == nil {
+			if err := Run(h.Host, []string{"executor"}); err == nil {
 				t.Fatal("invalid configuration accepted")
 			}
 
 			after, _ := os.ReadFile(codex)
 
-			if string(before) != string(after) || exists(filepath.Join(h.home, ".claude-hara", ".claude.json")) ||
-				exists(filepath.Join(profile, "config", "mcp_config.json")) {
+			if string(before) != string(after) || host.Exists(filepath.Join(h.Home, ".claude-hara", ".claude.json")) ||
+				host.Exists(filepath.Join(profile, "config", "mcp_config.json")) {
 				t.Fatal("failed setup changed a client configuration")
 			}
 		})
@@ -217,7 +219,7 @@ func TestExecutorReportsAntigravityFailuresAndConfiguresOtherProviders(t *testin
 		t.Run(scenario, func(t *testing.T) {
 			h, env, profile := executorTestHost(t)
 			path := filepath.Join(profile, "config", "mcp_config.json")
-			headerPath := filepath.Join(h.home, ".codex", "tools", "t3-executor", "executor.headers")
+			headerPath := filepath.Join(h.Home, ".codex", "tools", "t3-executor", "executor.headers")
 
 			if err := os.MkdirAll(filepath.Dir(headerPath), 0o700); err != nil {
 				t.Fatal(err)
@@ -241,7 +243,7 @@ func TestExecutorReportsAntigravityFailuresAndConfiguresOtherProviders(t *testin
 			case "invalid-override":
 				env["T3_ANTIGRAVITY_HOME"] = profile + "-missing"
 			case "missing-node":
-				h.look = func(string) bool { return false }
+				h.Look = func(string) bool { return false }
 			case "invalid-config":
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
@@ -251,9 +253,9 @@ func TestExecutorReportsAntigravityFailuresAndConfiguresOtherProviders(t *testin
 					t.Fatal(err)
 				}
 			case "install":
-				h.fake.respond = func(line string, cmd *exec.Cmd) error {
+				h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 					if strings.HasPrefix(line, "node ") {
-						fmt.Fprintln(cmd.Stdout, filepath.Join(h.home, "node"))
+						fmt.Fprintln(cmd.Stdout, filepath.Join(h.Home, "node"))
 
 						return nil
 					}
@@ -264,7 +266,7 @@ func TestExecutorReportsAntigravityFailuresAndConfiguresOtherProviders(t *testin
 
 			before, _ := os.ReadFile(path)
 
-			if err := h.dispatch([]string{"t3", "executor"}); err != nil {
+			if err := Run(h.Host, []string{"executor"}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -275,15 +277,15 @@ func TestExecutorReportsAntigravityFailuresAndConfiguresOtherProviders(t *testin
 				t.Fatal("skipped Antigravity setup changed its existing credentials")
 			}
 
-			if string(before) != string(after) || !strings.Contains(h.out.String(), "Skipping Antigravity") ||
-				strings.Contains(h.out.String(), "plus Antigravity") {
-				t.Fatalf("optional failure was not reported correctly: %s", h.out)
+			if string(before) != string(after) || !strings.Contains(h.Out.String(), "Skipping Antigravity") ||
+				strings.Contains(h.Out.String(), "plus Antigravity") {
+				t.Fatalf("optional failure was not reported correctly: %s", h.Out)
 			}
 
 			for _, client := range []string{
-				filepath.Join(h.home, ".claude-hara", ".claude.json"),
-				filepath.Join(h.home, ".cursor", "mcp.json"),
-				filepath.Join(h.home, ".codex-t3-hara", "config.toml"),
+				filepath.Join(h.Home, ".claude-hara", ".claude.json"),
+				filepath.Join(h.Home, ".cursor", "mcp.json"),
+				filepath.Join(h.Home, ".codex-t3-hara", "config.toml"),
 			} {
 				content, err := os.ReadFile(client)
 
@@ -299,7 +301,7 @@ func TestExecutorNamesAndHeadersAreDynamicAndConnectionsStayIsolated(t *testing.
 	h, env, profile := executorTestHost(t)
 	env["EXECUTOR_NAME"] = "first_tools"
 
-	if err := h.dispatch([]string{"t3", "executor"}); err != nil {
+	if err := Run(h.Host, []string{"executor"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,15 +312,15 @@ func TestExecutorNamesAndHeadersAreDynamicAndConnectionsStayIsolated(t *testing.
 		t.Fatal(err)
 	}
 
-	if err := h.dispatch([]string{"t3", "executor"}); err != nil {
+	if err := Run(h.Host, []string{"executor"}); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, path := range []string{
-		filepath.Join(h.home, ".claude-hara", ".claude.json"),
-		filepath.Join(h.home, ".cursor", "mcp.json"),
+		filepath.Join(h.Home, ".claude-hara", ".claude.json"),
+		filepath.Join(h.Home, ".cursor", "mcp.json"),
 		filepath.Join(profile, "config", "mcp_config.json"),
-		filepath.Join(h.home, ".codex-t3-hara", "config.toml"),
+		filepath.Join(h.Home, ".codex-t3-hara", "config.toml"),
 	} {
 		content, _ := os.ReadFile(path)
 
@@ -329,7 +331,7 @@ func TestExecutorNamesAndHeadersAreDynamicAndConnectionsStayIsolated(t *testing.
 		}
 	}
 
-	state := filepath.Join(h.home, ".codex", "tools", "t3-executor")
+	state := filepath.Join(h.Home, ".codex", "tools", "t3-executor")
 	first, _ := os.ReadFile(filepath.Join(state, "first_tools.headers"))
 	second, _ := os.ReadFile(filepath.Join(state, "second_tools.headers"))
 
@@ -340,7 +342,7 @@ func TestExecutorNamesAndHeadersAreDynamicAndConnectionsStayIsolated(t *testing.
 	}
 
 	var codex map[string]any
-	content, _ := os.ReadFile(filepath.Join(h.home, ".codex-t3-hara", "config.toml"))
+	content, _ := os.ReadFile(filepath.Join(h.Home, ".codex-t3-hara", "config.toml"))
 
 	if err := toml.Unmarshal(content, &codex); err != nil {
 		t.Fatal(err)
@@ -383,13 +385,13 @@ func TestExecutorAntigravityDiscoveryRequiresOneProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := h.executorAntigravityHome(); err == nil {
+	if _, err := executorAntigravityHome(h.Host); err == nil {
 		t.Fatal("ambiguous profiles should not be chosen silently")
 	}
 
 	env["T3_ANTIGRAVITY_HOME"] = profile
 
-	if got, err := h.executorAntigravityHome(); err != nil || got != profile {
+	if got, err := executorAntigravityHome(h.Host); err != nil || got != profile {
 		t.Fatalf("explicit profile: %s, %v", got, err)
 	}
 }

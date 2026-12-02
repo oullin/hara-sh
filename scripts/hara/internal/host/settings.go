@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"cmp"
@@ -22,8 +22,8 @@ var (
 	settingDefault = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*):=(.*)\}$`)
 )
 
-// repository finds the checkout from the binary in bin/, or from the working directory upwards.
-func repository() (string, error) {
+// Repository finds the checkout from the binary in bin/, or from the working directory upwards.
+func Repository() (string, error) {
 	var candidates []string
 
 	if executable, err := os.Executable(); err == nil {
@@ -49,11 +49,11 @@ func repository() (string, error) {
 	return "", errors.New("run hara from the hara-sh checkout, or build it into bin/ with make")
 }
 
-// configure applies the optional private settings file and returns the private state directory.
+// Configure applies the optional private settings file and returns the private state directory.
 // Starting on an empty default directory would generate new keys and orphan existing logins.
-func configure(home string, getenv func(string) string, setenv func(string, string) error) (string, error) {
-	if getenv("LOCAL_DIR") == "" && !exists(filepath.Join(home, ".hara-sh")) &&
-		isDir(filepath.Join(home, ".cli-proxy-api")) {
+func Configure(home string, getenv func(string) string, setenv func(string, string) error) (string, error) {
+	if getenv("LOCAL_DIR") == "" && !Exists(filepath.Join(home, ".hara-sh")) &&
+		IsDir(filepath.Join(home, ".cli-proxy-api")) {
 		return "", errors.New("private state moved to ~/.hara-sh; run: mv ~/.cli-proxy-api ~/.hara-sh")
 	}
 
@@ -151,8 +151,8 @@ func unquote(value string) string {
 	return value
 }
 
-// privateDir creates dir with owner-only access and refuses one that resolves inside the checkout.
-func privateDir(dir, root string) error {
+// PrivateDir creates dir with owner-only access and refuses one that resolves inside the checkout.
+func PrivateDir(dir, root string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -180,14 +180,20 @@ func privateDir(dir, root string) error {
 	return os.Chmod(resolved, 0o700)
 }
 
-func exists(path string) bool {
+func Exists(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
 }
 
-func isDir(path string) bool {
+func IsDir(path string) bool {
 	info, err := os.Stat(path)
 
 	return err == nil && info.IsDir()
+}
+
+func IsRegularFile(path string) bool {
+	info, err := os.Stat(path)
+
+	return err == nil && info.Mode().IsRegular()
 }
