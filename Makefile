@@ -13,7 +13,7 @@ export OP_ACCOUNT OP_VAULT OP_ITEM_NAME
 
 # The host helper reads private local state; HARA_SECRET_PROVIDER=op opts into 1Password.
 HARA         = $(CURDIR)/bin/hara
-HARA_SOURCES = $(filter-out %_test.go,$(wildcard scripts/hara/*.go)) scripts/hara/go.mod scripts/hara/go.sum
+HARA_SOURCES = $(filter-out %_test.go scripts/hara/internal/hosttest/%,$(wildcard scripts/hara/*.go scripts/hara/internal/*/*.go)) scripts/hara/go.mod scripts/hara/go.sum
 API_KEY      = $$($(HARA) key claude-api-key)
 # hara.local uses the portless certificate authority; Node-based clients need it named.
 PORTLESS_CA = $(wildcard $(HOME)/.portless/ca.pem)

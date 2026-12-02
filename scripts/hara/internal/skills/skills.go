@@ -1,4 +1,5 @@
-package main
+// Package skills links shared agent skills from a single source folder or checkout into installed agent homes.
+package skills
 
 import (
 	"cmp"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
 )
 
 // skillHost is one agent's user skills folder. A default host whose home is missing is not
@@ -54,20 +57,20 @@ const skillsUsage = "usage: hara skills [--from DIR] [--check] [--replace]"
 // --check changes nothing and exits 1 when links need work; --replace also repoints symlinks
 // from other folders (real files and directories are never overwritten).
 // Env: SKILLS_DIR, SKILLS_TARGETS (colon-separated folders replacing defaults), T3_CLAUDE_HOME, T3_CURSOR_HOME.
-func (h host) skills(args []string) error {
+func Run(h host.Host, args []string) error {
 	opts, err := parseSkillArgs(args)
 
 	if err != nil {
 		return err
 	}
 
-	source, names, err := h.skillSource(opts.from)
+	source, names, err := skillSource(h, opts.from)
 
 	if err != nil {
 		return err
 	}
 
-	hosts, err := h.skillHosts()
+	hosts, err := skillHosts(h)
 
 	if err != nil {
 		return err
@@ -76,7 +79,7 @@ func (h host) skills(args []string) error {
 	pending := false
 
 	for _, target := range hosts {
-		hostPending, err := h.syncSkillHost(source, names, target, opts)
+		hostPending, err := syncSkillHost(h, source, names, target, opts)
 
 		if err != nil {
 			return err
@@ -87,26 +90,26 @@ func (h host) skills(args []string) error {
 
 	if opts.check && pending {
 		if opts.replace {
-			h.log("Run make skills REPLACE=1 to link them.")
+			h.Log("Run make skills REPLACE=1 to link them.")
 		} else {
-			h.log("Run make skills to link them.")
+			h.Log("Run make skills to link them.")
 		}
 
-		return exitStatus(1)
+		return host.ExitStatus(1)
 	}
 
 	return nil
 }
 
-func (h host) syncSkillHost(source string, names []string, target skillHost, opts skillOptions) (bool, error) {
-	if target.home != "" && !isDir(target.home) {
-		h.log("- %s: skipped, %s does not exist", target.name, target.home)
+func syncSkillHost(h host.Host, source string, names []string, target skillHost, opts skillOptions) (bool, error) {
+	if target.home != "" && !host.IsDir(target.home) {
+		h.Log("- %s: skipped, %s does not exist", target.name, target.home)
 
 		return false, nil
 	}
 
 	if canonicalPath(target.dir) == source {
-		h.log("- %s (%s): skipped, same as source", target.name, target.dir)
+		h.Log("- %s (%s): skipped, same as source", target.name, target.dir)
 
 		return false, nil
 	}
@@ -123,7 +126,7 @@ func (h host) syncSkillHost(source string, names []string, target skillHost, opt
 		}
 	}
 
-	h.reportSkills(source, target, plan, opts.check)
+	reportSkills(h, source, target, plan, opts.check)
 
 	return plan.pending(), nil
 }
@@ -162,8 +165,8 @@ func parseSkillArgs(args []string) (skillOptions, error) {
 
 // skillSource resolves --from or SKILLS_DIR to its canonical physical path and discovers skills
 // either directly in that folder or under its .agents/skills subdirectory.
-func (h host) skillSource(from string) (string, []string, error) {
-	raw := cmp.Or(from, h.getenv("SKILLS_DIR"))
+func skillSource(h host.Host, from string) (string, []string, error) {
+	raw := cmp.Or(from, h.Getenv("SKILLS_DIR"))
 
 	if raw == "" {
 		return "", nil, errors.New(
@@ -181,7 +184,7 @@ func (h host) skillSource(from string) (string, []string, error) {
 		return "", nil, fmt.Errorf("skills source: %w", err)
 	}
 
-	if !isDir(dir) {
+	if !host.IsDir(dir) {
 		return "", nil, fmt.Errorf("skills source %s is not a directory", dir)
 	}
 
@@ -197,7 +200,7 @@ func (h host) skillSource(from string) (string, []string, error) {
 
 	nested := filepath.Join(dir, ".agents", "skills")
 
-	if isDir(nested) {
+	if host.IsDir(nested) {
 		resolved, err := filepath.EvalSymlinks(nested)
 
 		if err != nil {
@@ -231,7 +234,7 @@ func readSkillNames(dir string) ([]string, error) {
 	var names []string
 
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), ".") && isRegularFile(filepath.Join(dir, entry.Name(), "SKILL.md")) {
+		if !strings.HasPrefix(entry.Name(), ".") && host.IsRegularFile(filepath.Join(dir, entry.Name(), "SKILL.md")) {
 			names = append(names, entry.Name())
 		}
 	}
@@ -242,13 +245,13 @@ func readSkillNames(dir string) ([]string, error) {
 // skillHosts lists the folders to link into. T3 Code comes first: its Claude instance reads its own
 // config directory. ~/.agents/skills is the shared user folder Codex, the ChatGPT Codex app and
 // other agents read, so the T3 Codex home needs no copy of its own.
-func (h host) skillHosts() ([]skillHost, error) {
-	if targets := h.getenv("SKILLS_TARGETS"); targets != "" {
+func skillHosts(h host.Host) ([]skillHost, error) {
+	if targets := h.Getenv("SKILLS_TARGETS"); targets != "" {
 		return parseSkillTargets(targets)
 	}
 
-	t3Claude := h.t3ClaudeHome()
-	t3Cursor := h.t3CursorHome()
+	t3Claude := h.T3ClaudeHome()
+	t3Cursor := h.T3CursorHome()
 
 	if !filepath.IsAbs(t3Claude) {
 		return nil, fmt.Errorf("T3_CLAUDE_HOME must be an absolute path, not %s", t3Claude)
@@ -261,8 +264,8 @@ func (h host) skillHosts() ([]skillHost, error) {
 	// Not CLAUDE_CONFIG_DIR: a Claude session started by T3 Code sets it to the T3 Code home.
 	hosts := []skillHost{
 		{name: "T3 Code Claude", home: t3Claude, dir: filepath.Join(t3Claude, "skills")},
-		{name: "Claude Code", home: filepath.Join(h.home, ".claude"), dir: filepath.Join(h.home, ".claude", "skills")},
-		{name: "Codex, ChatGPT and other agents", home: h.home, dir: filepath.Join(h.home, ".agents", "skills")},
+		{name: "Claude Code", home: filepath.Join(h.Home, ".claude"), dir: filepath.Join(h.Home, ".claude", "skills")},
+		{name: "Codex, ChatGPT and other agents", home: h.Home, dir: filepath.Join(h.Home, ".agents", "skills")},
 		{name: "Cursor", home: t3Cursor, dir: filepath.Join(t3Cursor, "skills")},
 	}
 
@@ -369,7 +372,7 @@ func checkSkillDir(dir string) error {
 		return err
 	}
 
-	if info.Mode()&fs.ModeSymlink != 0 && !isDir(dir) {
+	if info.Mode()&fs.ModeSymlink != 0 && !host.IsDir(dir) {
 		return fmt.Errorf("%s is a broken or non-directory symlink", dir)
 	}
 
@@ -460,7 +463,7 @@ func replaceSymlink(target, dest string, seq int) error {
 	return nil
 }
 
-func (h host) reportSkills(source string, target skillHost, plan skillPlan, check bool) {
+func reportSkills(h host.Host, source string, target skillHost, plan skillPlan, check bool) {
 	verbs := [3]string{"added", "relinked", "removed"}
 
 	if check {
@@ -487,21 +490,21 @@ func (h host) reportSkills(source string, target skillHost, plan skillPlan, chec
 		}
 	}
 
-	h.log("- %s (%s): %s", target.name, target.dir, strings.Join(parts, "; "))
+	h.Log("- %s (%s): %s", target.name, target.dir, strings.Join(parts, "; "))
 
 	for _, item := range plan.relink {
-		h.log("  %s: %s -> %s", item.name, item.old, filepath.Join(source, item.name))
+		h.Log("  %s: %s -> %s", item.name, item.old, filepath.Join(source, item.name))
 	}
 
 	if len(plan.keptLinks) > 0 {
-		h.log(
+		h.Log(
 			"  kept %s: symlink into another folder (pass --replace or REPLACE=1 to repoint)",
 			strings.Join(plan.keptLinks, ", "),
 		)
 	}
 
 	if len(plan.keptFiles) > 0 {
-		h.log("  kept %s: real file or directory, not overwritten", strings.Join(plan.keptFiles, ", "))
+		h.Log("  kept %s: real file or directory, not overwritten", strings.Join(plan.keptFiles, ", "))
 	}
 }
 
@@ -551,10 +554,4 @@ func canonicalLinkTarget(dir, raw string) string {
 	}
 
 	return filepath.Join(canonicalPath(parent), filepath.Base(target))
-}
-
-func isRegularFile(path string) bool {
-	info, err := os.Stat(path)
-
-	return err == nil && info.Mode().IsRegular()
 }

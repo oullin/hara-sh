@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
 )
 
 type backupSource struct {
@@ -22,9 +24,9 @@ type backupSource struct {
 	Name string `json:"name"`
 }
 
-func (h host) t3Backup(args []string) error {
+func t3Backup(h host.Host, args []string) error {
 	flags := flag.NewFlagSet("t3 backup", flag.ContinueOnError)
-	flags.SetOutput(h.stderr)
+	flags.SetOutput(h.Stderr)
 	output := flags.String("output", ".", "destination folder (defaults to the caller's working directory)")
 	recipient := flags.String("recipient", "", "age public recipient; omit for an interactive passphrase")
 	dryRun := flags.Bool("dry-run", false, "check source roots and destination without copying data or creating an archive")
@@ -47,7 +49,7 @@ func (h host) t3Backup(args []string) error {
 		*output = positional[0]
 	}
 
-	sources, err := h.t3BackupSources()
+	sources, err := t3BackupSources(h)
 
 	if err != nil {
 		return err
@@ -61,7 +63,7 @@ func (h host) t3Backup(args []string) error {
 
 	if *dryRun {
 		fmt.Fprintf(
-			h.stdout,
+			h.Stdout,
 			"Would encrypt %d source roots into the selected destination. No files copied.\n",
 			len(sources),
 		)
@@ -70,21 +72,21 @@ func (h host) t3Backup(args []string) error {
 	}
 
 	for _, tool := range []string{"age", "sqlite3", "pgrep"} {
-		if !h.look(tool) {
+		if !h.Look(tool) {
 			return fmt.Errorf("%s is required for an encrypted, consistent backup", tool)
 		}
 	}
 
-	if err := h.t3BackupStopped(); err != nil {
+	if err := t3BackupStopped(h); err != nil {
 		return err
 	}
 
-	h.t3BackupWarnBusy()
+	t3BackupWarnBusy(h)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	defer cancel()
 
-	return h.writeT3Backup(ctx, destination, *recipient, sources)
+	return writeT3Backup(h, ctx, destination, *recipient, sources)
 }
 
 // parseInterspersed accepts flags before and after the destination, as in "backup /dest --recipient age1...".
@@ -112,7 +114,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 // t3BackupWarnBusy reports provider CLIs that may change their homes while they are copied; it never blocks the backup.
-func (h host) t3BackupWarnBusy() {
+func t3BackupWarnBusy(h host.Host) {
 	var running []string
 
 	for name, pattern := range map[string][]string{
@@ -120,7 +122,7 @@ func (h host) t3BackupWarnBusy() {
 		"codex":        {"-x", "codex"},
 		"cursor-agent": {"-f", "(^|/)cursor-agent( |$)"},
 	} {
-		output, err := h.output(exec.Command("pgrep", pattern...))
+		output, err := h.Output(exec.Command("pgrep", pattern...))
 
 		if err == nil && strings.TrimSpace(output) != "" {
 			running = append(running, name)
@@ -131,25 +133,25 @@ func (h host) t3BackupWarnBusy() {
 		slices.Sort(running)
 
 		fmt.Fprintf(
-			h.stderr,
+			h.Stderr,
 			"Warning: %s still running; files removed during the backup are skipped, and files rewritten in place stop it.\n",
 			strings.Join(running, ", "),
 		)
 	}
 }
 
-func (h host) t3BackupHome() string {
-	if value := h.getenv("T3_HOME"); value != "" {
+func t3BackupHome(h host.Host) string {
+	if value := h.Getenv("T3_HOME"); value != "" {
 		return value
 	}
 
-	return filepath.Join(h.home, ".t3")
+	return filepath.Join(h.Home, ".t3")
 }
 
-func (h host) t3BackupSources() ([]backupSource, error) {
-	t3Home := h.t3BackupHome()
+func t3BackupSources(h host.Host) ([]backupSource, error) {
+	t3Home := t3BackupHome(h)
 
-	if !isDir(t3Home) {
+	if !host.IsDir(t3Home) {
 		return nil, errors.New("T3 home does not exist; set T3_HOME for a custom installation")
 	}
 
@@ -166,16 +168,16 @@ func (h host) t3BackupSources() ([]backupSource, error) {
 		"Library/Application Support/t3code-v2",
 		"Library/Application Support/t3code",
 	} {
-		paths = append(paths, filepath.Join(h.home, filepath.FromSlash(relative)))
+		paths = append(paths, filepath.Join(h.Home, filepath.FromSlash(relative)))
 	}
 
-	providers, err := h.t3ProviderHomes(t3Home)
+	providers, err := t3ProviderHomes(h, t3Home)
 
 	if err != nil {
 		return nil, err
 	}
 
-	home, err := filepath.EvalSymlinks(h.home)
+	home, err := filepath.EvalSymlinks(h.Home)
 
 	if err != nil {
 		return nil, errors.New("cannot resolve the user home")
@@ -185,17 +187,17 @@ func (h host) t3BackupSources() ([]backupSource, error) {
 		return nil, err
 	}
 
-	paths, err = h.resolveBackupRoots(append(paths, providers...), home)
+	paths, err = resolveBackupRoots(h, append(paths, providers...), home)
 
 	if err != nil {
 		return nil, err
 	}
 
-	return h.backupSourcesWithin(paths, home), nil
+	return backupSourcesWithin(h, paths, home), nil
 }
 
 // t3ProviderHomes lists the custom and shadow homes T3's provider settings declare, expanding ~/.
-func (h host) t3ProviderHomes(t3Home string) ([]string, error) {
+func t3ProviderHomes(h host.Host, t3Home string) ([]string, error) {
 	var settings struct {
 		Providers map[string]struct {
 			Config struct {
@@ -220,7 +222,7 @@ func (h host) t3ProviderHomes(t3Home string) ([]string, error) {
 			}
 
 			if strings.HasPrefix(path, "~/") {
-				path = filepath.Join(h.home, path[2:])
+				path = filepath.Join(h.Home, path[2:])
 			}
 
 			if !filepath.IsAbs(path) {
@@ -251,10 +253,10 @@ func requireInsideHome(t3Home, home string) error {
 
 // resolveBackupRoots rewrites paths under the user home to its resolved form, adds the target of each symlinked
 // root, and returns the sorted, unique result.
-func (h host) resolveBackupRoots(paths []string, home string) ([]string, error) {
+func resolveBackupRoots(h host.Host, paths []string, home string) ([]string, error) {
 	for i, path := range paths {
-		if insidePath(path, h.home) {
-			relative, _ := filepath.Rel(h.home, path)
+		if insidePath(path, h.Home) {
+			relative, _ := filepath.Rel(h.Home, path)
 			paths[i] = filepath.Join(home, relative)
 		}
 	}
@@ -302,18 +304,18 @@ func symlinkTarget(path string) (string, error) {
 }
 
 // backupSourcesWithin keeps existing, sorted paths that no earlier source contains, warning about those outside home.
-func (h host) backupSourcesWithin(paths []string, home string) []backupSource {
+func backupSourcesWithin(h host.Host, paths []string, home string) []backupSource {
 	var sources []backupSource
 
 	for _, path := range paths {
-		if !exists(path) ||
+		if !host.Exists(path) ||
 			slices.ContainsFunc(sources, func(source backupSource) bool { return insidePath(path, source.Path) }) {
 			continue
 		}
 
 		if path == home || !insidePath(path, home) {
 			fmt.Fprintf(
-				h.stderr,
+				h.Stderr,
 				"Warning: skipping %s because it is outside the user home; back it up separately.\n",
 				path,
 			)
@@ -343,7 +345,7 @@ func backupDestination(path string, sources []backupSource) (string, error) {
 	// Resolve existing ancestors too, so a symlink cannot put the archive inside its own input.
 	ancestor, tail := destination, ""
 
-	for !exists(ancestor) {
+	for !host.Exists(ancestor) {
 		tail = filepath.Join(filepath.Base(ancestor), tail)
 		ancestor = filepath.Dir(ancestor)
 	}
@@ -367,8 +369,8 @@ func backupDestination(path string, sources []backupSource) (string, error) {
 	return destination, nil
 }
 
-func (h host) t3BackupStopped() error {
-	content, err := os.ReadFile(filepath.Join(h.t3BackupHome(), "userdata", "server-runtime.json"))
+func t3BackupStopped(h host.Host) error {
+	content, err := os.ReadFile(filepath.Join(t3BackupHome(h), "userdata", "server-runtime.json"))
 
 	var runtime struct {
 		PID       int    `json:"pid"`
@@ -380,21 +382,21 @@ func (h host) t3BackupStopped() error {
 			return errors.New("cannot verify T3 server state; quit T3 and check its runtime state")
 		}
 
-		if runtime.PID > 0 && h.t3ServerAlive(runtime.PID, runtime.StartedAt) {
+		if runtime.PID > 0 && t3ServerAlive(h, runtime.PID, runtime.StartedAt) {
 			return errors.New("T3 server is running; finish agents, quit T3 and stop its background service before backing up (if T3 is already stopped, delete userdata/server-runtime.json in the T3 home)")
 		}
 	} else if !os.IsNotExist(err) {
 		return errors.New("cannot read T3 server state")
 	}
 
-	output, err := h.output(exec.Command("pgrep", "-f", "/T3 Code[^/]*[.]app/Contents/MacOS/"))
+	output, err := h.Output(exec.Command("pgrep", "-f", "/T3 Code[^/]*[.]app/Contents/MacOS/"))
 
 	if err == nil && strings.TrimSpace(output) != "" {
 		return errors.New("T3 desktop is running; quit it before backing up its browser storage")
 	}
 
 	if err != nil {
-		var status exitStatus
+		var status host.ExitStatus
 
 		if !errors.As(err, &status) || status != 1 {
 			return errors.New("could not check whether T3 desktop is stopped")
@@ -407,7 +409,7 @@ func (h host) t3BackupStopped() error {
 // t3ServerAlive reports whether the recorded server PID still belongs to T3. A PID is reused only after T3 exits,
 // so a live process that started well after T3 recorded its start is a different program. Unknown states count
 // as alive.
-func (h host) t3ServerAlive(pid int, startedAt string) bool {
+func t3ServerAlive(h host.Host, pid int, startedAt string) bool {
 	process, err := os.FindProcess(pid)
 
 	if err != nil {
@@ -427,7 +429,7 @@ func (h host) t3ServerAlive(pid int, startedAt string) bool {
 		return true
 	}
 
-	output, err := h.output(exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "etime="))
+	output, err := h.Output(exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "etime="))
 
 	if err != nil {
 		return true
@@ -477,7 +479,7 @@ func parseElapsed(value string) (time.Duration, bool) {
 	return time.Duration(days)*24*time.Hour + time.Duration(seconds)*time.Second, true
 }
 
-func (h host) writeT3Backup(ctx context.Context, destination, recipient string, sources []backupSource) error {
+func writeT3Backup(h host.Host, ctx context.Context, destination, recipient string, sources []backupSource) error {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return err
 	}
@@ -503,7 +505,7 @@ func (h host) writeT3Backup(ctx context.Context, destination, recipient string, 
 	}
 
 	command := exec.CommandContext(ctx, "age", args...)
-	command.Stdout, command.Stderr = file, h.stderr
+	command.Stdout, command.Stderr = file, h.Stderr
 	input, err := command.StdinPipe()
 
 	if err != nil {
@@ -516,7 +518,7 @@ func (h host) writeT3Backup(ctx context.Context, destination, recipient string, 
 		return err
 	}
 
-	archiveErr := streamT3Archive(ctx, input, sources, h.stderr)
+	archiveErr := streamT3Archive(ctx, input, sources, h.Stderr)
 	input.Close()
 	encryptErr := command.Wait()
 
@@ -528,7 +530,7 @@ func (h host) writeT3Backup(ctx context.Context, destination, recipient string, 
 		return errors.New("age encryption failed; incomplete archive removed")
 	}
 
-	if err := h.t3BackupStopped(); err != nil {
+	if err := t3BackupStopped(h); err != nil {
 		return errors.New("T3 restarted during backup; incomplete archive removed")
 	}
 
@@ -545,7 +547,7 @@ func (h host) writeT3Backup(ctx context.Context, destination, recipient string, 
 	}
 
 	fmt.Fprintf(
-		h.stdout,
+		h.Stdout,
 		"Created %s (%d source roots). Keep its passphrase or private recipient key separately.\n",
 		name,
 		len(sources),

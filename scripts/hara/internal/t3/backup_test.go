@@ -1,4 +1,4 @@
-package main
+package t3
 
 import (
 	"archive/tar"
@@ -18,6 +18,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
+	"github.com/oullin/hara-sh/scripts/hara/internal/hosttest"
 )
 
 // changeDuringCopy runs change once the archive has produced enough output to be part-way through a large file.
@@ -26,16 +29,16 @@ type changeDuringCopy struct {
 	change func()
 }
 
-func backupFixture(t *testing.T) testHost {
+func backupFixture(t *testing.T) hosttest.Host {
 	t.Helper()
 
-	h := newTestHost(t, nil, "age", "sqlite3", "pgrep")
+	h := hosttest.New(t, nil, "age", "sqlite3", "pgrep")
 
-	if err := os.MkdirAll(filepath.Join(h.home, ".t3", "userdata"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(h.Home, ".t3", "userdata"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(h.home, ".t3", "userdata", "settings.json"), []byte(
+	if err := os.WriteFile(filepath.Join(h.Home, ".t3", "userdata", "settings.json"), []byte(
 		`{"providerInstances":{}}`,
 	), 0o600); err != nil {
 		t.Fatal(err)
@@ -47,9 +50,9 @@ func backupFixture(t *testing.T) testHost {
 func TestT3BackupRefusesLiveServerWithoutCreatingOutput(t *testing.T) {
 	h := backupFixture(t)
 	content, _ := json.Marshal(map[string]int{"pid": os.Getpid()})
-	os.WriteFile(filepath.Join(h.home, ".t3", "userdata", "server-runtime.json"), content, 0o600)
+	os.WriteFile(filepath.Join(h.Home, ".t3", "userdata", "server-runtime.json"), content, 0o600)
 	output := filepath.Join(t.TempDir(), "new-backup-folder")
-	err := h.t3([]string{"backup", "--output", output, "--recipient", "unused"})
+	err := Run(h.Host, []string{"backup", "--output", output, "--recipient", "unused"})
 
 	if err == nil || !strings.Contains(err.Error(), "server is running") {
 		t.Fatalf("expected a live-server refusal, got %v", err)
@@ -64,11 +67,11 @@ func TestT3BackupRejectsDestinationThroughSourceSymlink(t *testing.T) {
 	h := backupFixture(t)
 	link := filepath.Join(t.TempDir(), "alias")
 
-	if err := os.Symlink(filepath.Join(h.home, ".t3"), link); err != nil {
+	if err := os.Symlink(filepath.Join(h.Home, ".t3"), link); err != nil {
 		t.Fatal(err)
 	}
 
-	err := h.t3Backup([]string{"--dry-run", filepath.Join(link, "new-folder")})
+	err := t3Backup(h.Host, []string{"--dry-run", filepath.Join(link, "new-folder")})
 
 	if err == nil || !strings.Contains(err.Error(), "outside every backed-up source") {
 		t.Fatalf("expected recursive-output refusal, got %v", err)
@@ -77,13 +80,13 @@ func TestT3BackupRejectsDestinationThroughSourceSymlink(t *testing.T) {
 
 func TestT3BackupIncludesASymlinkedProviderHome(t *testing.T) {
 	h := backupFixture(t)
-	actual := filepath.Join(h.home, "provider-state")
+	actual := filepath.Join(h.Home, "provider-state")
 
 	if err := os.Mkdir(actual, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.Symlink(actual, filepath.Join(h.home, ".codex")); err != nil {
+	if err := os.Symlink(actual, filepath.Join(h.Home, ".codex")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +96,7 @@ func TestT3BackupIncludesASymlinkedProviderHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sources, err := h.t3BackupSources()
+	sources, err := t3BackupSources(h.Host)
 
 	if err != nil {
 		t.Fatal(err)
@@ -130,13 +133,13 @@ func TestT3BackupEncryptionRoundTripAndFailureCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	private := filepath.Join(h.home, ".t3", "credentials.txt")
+	private := filepath.Join(h.Home, ".t3", "credentials.txt")
 
 	if err := os.WriteFile(private, []byte("private-test-marker"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	database := filepath.Join(h.home, ".t3", "state.sqlite")
+	database := filepath.Join(h.Home, ".t3", "state.sqlite")
 	db := exec.Command("sqlite3", database)
 	dbInput, err := db.StdinPipe()
 
@@ -173,7 +176,7 @@ func TestT3BackupEncryptionRoundTripAndFailureCleanup(t *testing.T) {
 
 	output := t.TempDir()
 
-	if err := h.t3Backup([]string{"--recipient", strings.TrimSpace(string(public)), output}); err != nil {
+	if err := t3Backup(h.Host, []string{"--recipient", strings.TrimSpace(string(public)), output}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +220,7 @@ func TestT3BackupEncryptionRoundTripAndFailureCleanup(t *testing.T) {
 
 	failedOutput := t.TempDir()
 
-	if err := h.t3Backup([]string{"--recipient", "invalid-recipient", failedOutput}); err == nil {
+	if err := t3Backup(h.Host, []string{"--recipient", "invalid-recipient", failedOutput}); err == nil {
 		t.Fatal("invalid encryption recipient was accepted")
 	}
 
@@ -227,13 +230,13 @@ func TestT3BackupEncryptionRoundTripAndFailureCleanup(t *testing.T) {
 		t.Fatal("failed encryption left an archive behind")
 	}
 
-	if err := os.WriteFile(filepath.Join(h.home, ".t3", "broken.sqlite"), []byte(
+	if err := os.WriteFile(filepath.Join(h.Home, ".t3", "broken.sqlite"), []byte(
 		"SQLite format 3\x00broken",
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := h.t3Backup([]string{"--recipient", strings.TrimSpace(string(public)), failedOutput}); err == nil {
+	if err := t3Backup(h.Host, []string{"--recipient", strings.TrimSpace(string(public)), failedOutput}); err == nil {
 		t.Fatal("corrupt database was silently omitted")
 	}
 
@@ -302,15 +305,15 @@ func TestT3BackupAcceptsFlagsAfterTheDestination(t *testing.T) {
 	h := backupFixture(t)
 	output := t.TempDir()
 
-	if err := h.t3Backup([]string{output, "--dry-run"}); err != nil {
+	if err := t3Backup(h.Host, []string{output, "--dry-run"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(h.out.String(), "No files copied") {
-		t.Fatalf("dry run after the destination was not honoured: %q", h.out.String())
+	if !strings.Contains(h.Out.String(), "No files copied") {
+		t.Fatalf("dry run after the destination was not honoured: %q", h.Out.String())
 	}
 
-	if err := h.t3Backup([]string{output, "--dry-run", "another"}); err == nil {
+	if err := t3Backup(h.Host, []string{output, "--dry-run", "another"}); err == nil {
 		t.Fatal("two destinations were accepted")
 	}
 }
@@ -331,13 +334,13 @@ func TestT3BackupSkipsAProviderHomeOutsideTheUserHome(t *testing.T) {
 	outside := t.TempDir()
 	settings := fmt.Sprintf(`{"providerInstances":{"codex":{"config":{"homePath":%q}}}}`, outside)
 
-	if err := os.WriteFile(filepath.Join(h.home, ".t3", "userdata", "settings.json"), []byte(
+	if err := os.WriteFile(filepath.Join(h.Home, ".t3", "userdata", "settings.json"), []byte(
 		settings,
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	sources, err := h.t3BackupSources()
+	sources, err := t3BackupSources(h.Host)
 
 	if err != nil {
 		t.Fatal(err)
@@ -349,8 +352,8 @@ func TestT3BackupSkipsAProviderHomeOutsideTheUserHome(t *testing.T) {
 		}
 	}
 
-	if len(sources) == 0 || !strings.Contains(h.errOut.String(), "outside the user home") {
-		t.Fatalf("expected the T3 home and a skip warning, got %d sources and %q", len(sources), h.errOut.String())
+	if len(sources) == 0 || !strings.Contains(h.ErrOut.String(), "outside the user home") {
+		t.Fatalf("expected the T3 home and a skip warning, got %d sources and %q", len(sources), h.ErrOut.String())
 	}
 }
 
@@ -365,9 +368,9 @@ func TestT3BackupRejectsAT3HomeOutsideTheUserHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := newTestHost(t, map[string]string{"T3_HOME": custom})
+	h := hosttest.New(t, map[string]string{"T3_HOME": custom})
 
-	if _, err := h.t3BackupSources(); err == nil || !strings.Contains(err.Error(), "T3 home must be inside") {
+	if _, err := t3BackupSources(h.Host); err == nil || !strings.Contains(err.Error(), "T3 home must be inside") {
 		t.Fatalf("expected a T3 home refusal, got %v", err)
 	}
 }
@@ -383,7 +386,7 @@ func TestT3BackupDistinguishesAReusedServerPID(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := backupFixture(t)
-			h.fake.respond = func(line string, cmd *exec.Cmd) error {
+			h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 				if strings.HasPrefix(line, "ps -p ") {
 					fmt.Fprintln(cmd.Stdout, "   05:00")
 				}
@@ -394,14 +397,14 @@ func TestT3BackupDistinguishesAReusedServerPID(t *testing.T) {
 			content, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "startedAt": test.startedAt})
 
 			if err := os.WriteFile(
-				filepath.Join(h.home, ".t3", "userdata", "server-runtime.json"),
+				filepath.Join(h.Home, ".t3", "userdata", "server-runtime.json"),
 				content,
 				0o600,
 			); err != nil {
 				t.Fatal(err)
 			}
 
-			err := h.t3BackupStopped()
+			err := t3BackupStopped(h.Host)
 
 			if test.running != (err != nil) {
 				t.Fatalf("running = %v, err = %v", test.running, err)
@@ -431,19 +434,19 @@ func TestParseElapsed(t *testing.T) {
 
 func TestT3BackupWarnsAboutRunningProviderCLIs(t *testing.T) {
 	h := backupFixture(t)
-	h.fake.respond = func(line string, cmd *exec.Cmd) error {
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 		if line == "pgrep -x codex" {
 			fmt.Fprintln(cmd.Stdout, "123")
 
 			return nil
 		}
 
-		return exitStatus(1)
+		return host.ExitStatus(1)
 	}
 
-	h.t3BackupWarnBusy()
+	t3BackupWarnBusy(h.Host)
 
-	if got := h.errOut.String(); !strings.Contains(got, "codex still running") || strings.Contains(got, "claude") {
+	if got := h.ErrOut.String(); !strings.Contains(got, "codex still running") || strings.Contains(got, "claude") {
 		t.Fatalf("warning = %q", got)
 	}
 }

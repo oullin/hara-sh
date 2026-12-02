@@ -55,16 +55,19 @@ Use the Node package aliases defined in `web/package.json` for local imports and
 
 ## Host helper
 
-`scripts/hara` is the Go program behind the Make targets. It uses only the standard library and runs `docker`, `git`, `bun`, `op`, `portless`, `claude` and `codex` as child processes:
+`scripts/hara` is the Go program behind the Make targets. It runs `docker`, `git`, `bun`, `op`, `portless`, `claude` and `codex` as child processes, split into internal packages by concern:
 
-| File          | Commands                                                           |
-| ------------- | ------------------------------------------------------------------ |
-| `stack.go`    | Compose stack, containerised tools, Tailscale wait, portless       |
-| `clients.go`  | `key`, client backups, Codex profile and WebSocket smoke           |
-| `t3.go`       | T3 Code setup and smoke                                            |
-| `skills.go`   | Skill links for T3 Code, Claude Code, Codex and Cursor             |
-| `panel.go`    | Management panel build                                             |
-| `settings.go` | Checkout discovery, `credentials.env` parsing, private directories |
+| Package             | Responsibility                                                    |
+| ------------------- | ----------------------------------------------------------------- |
+| `main`              | CLI entry point and command dispatch (`main.go`)                  |
+| `internal/host`     | Shared runtime, checkout discovery, `credentials.env`, private IO |
+| `internal/secrets`  | `key`, local credential files, 1Password and tools fallback       |
+| `internal/stack`    | Compose stack, containerised tools, Tailscale wait, portless      |
+| `internal/clients`  | Client backups, Codex profile/app TOML merge, WebSocket smoke     |
+| `internal/t3`       | T3 Code setup, smoke, executor MCP access, encrypted backups      |
+| `internal/skills`   | Shared skill symlinks for T3 Code, Claude Code, Codex and Cursor  |
+| `internal/panel`    | Management panel build                                            |
+| `internal/hosttest` | Unit test command recorder and temporary host fixture             |
 
 Unit tests replace the child processes with a recorder, so they need no Docker or network. Run them with `cd scripts/hara && go test ./...`. `make code check` also runs them in the tools image. `make code resilience` builds the proxy image, starts disposable containers, and injects synthetic upstream failures.
 

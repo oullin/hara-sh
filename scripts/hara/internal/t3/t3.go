@@ -1,4 +1,5 @@
-package main
+// Package t3 manages T3 Code setup, inference smoke checks, executor MCP access, and encrypted backups.
+package t3
 
 import (
 	"cmp"
@@ -11,6 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/oullin/hara-sh/scripts/hara/internal/clients"
+	"github.com/oullin/hara-sh/scripts/hara/internal/host"
+	"github.com/oullin/hara-sh/scripts/hara/internal/secrets"
 )
 
 // t3Settings are T3 Code's provider settings; its Claude and Codex instances run the CLIs, so each
@@ -40,16 +45,16 @@ type agentAttribution struct {
 // T3_CODEX_HOME (default ~/.codex-t3-hara), T3_CLAUDE_HOME (default ~/.claude-hara), T3_CURSOR_HOME (default
 // ~/.cursor),
 // T3_HOME (default ~/.t3), T3_TAILSCALE_PORT (default 8443), MODEL (Claude model for smoke).
-func (h host) t3(args []string) error {
+func Run(h host.Host, args []string) error {
 	if len(args) > 0 && args[0] == "backup" {
-		return h.t3Backup(args[1:])
+		return t3Backup(h, args[1:])
 	}
 
 	if len(args) > 1 {
 		return errors.New("usage: hara t3 setup|smoke|executor|backup")
 	}
 
-	settings, err := h.t3Settings()
+	settings, err := loadSettings(h)
 
 	if err != nil {
 		return err
@@ -63,27 +68,27 @@ func (h host) t3(args []string) error {
 
 	switch action {
 	case "setup":
-		return h.t3Setup(settings)
+		return t3Setup(h, settings)
 	case "smoke":
-		return h.t3Smoke(settings)
+		return t3Smoke(h, settings)
 	case "executor":
-		return h.t3Executor(settings)
+		return t3Executor(h, settings)
 	default:
 		return errors.New("usage: hara t3 setup|smoke|executor|backup")
 	}
 }
 
-func (h host) t3Settings() (t3Settings, error) {
-	portless := filepath.Join(h.home, ".portless", "ca.pem")
+func loadSettings(h host.Host) (t3Settings, error) {
+	portless := filepath.Join(h.Home, ".portless", "ca.pem")
 	settings := t3Settings{
-		local:      "http://localhost:" + h.port(),
-		codexHome:  cmp.Or(h.getenv("T3_CODEX_HOME"), filepath.Join(h.home, ".codex-t3-hara")),
-		claudeHome: h.t3ClaudeHome(),
-		cursorHome: h.t3CursorHome(),
-		desktop:    filepath.Join(cmp.Or(h.getenv("T3_HOME"), filepath.Join(h.home, ".t3")), "userdata", "desktop-settings.json"),
+		local:      "http://localhost:" + h.Port(),
+		codexHome:  cmp.Or(h.Getenv("T3_CODEX_HOME"), filepath.Join(h.Home, ".codex-t3-hara")),
+		claudeHome: h.T3ClaudeHome(),
+		cursorHome: h.T3CursorHome(),
+		desktop:    filepath.Join(cmp.Or(h.Getenv("T3_HOME"), filepath.Join(h.Home, ".t3")), "userdata", "desktop-settings.json"),
 	}
 
-	port, err := strconv.Atoi(cmp.Or(h.getenv("T3_TAILSCALE_PORT"), "8443"))
+	port, err := strconv.Atoi(cmp.Or(h.Getenv("T3_TAILSCALE_PORT"), "8443"))
 
 	if err != nil || port < 1 || port > 65535 {
 		return settings, errors.New("T3_TAILSCALE_PORT must be a port number")
@@ -92,9 +97,9 @@ func (h host) t3Settings() (t3Settings, error) {
 	settings.port = port
 
 	switch {
-	case h.getenv("T3_URL") != "":
-		settings.url = strings.TrimSuffix(h.getenv("T3_URL"), "/")
-	case h.getenv("HARA_LAN") == "1" && h.look("portless") && exists(portless):
+	case h.Getenv("T3_URL") != "":
+		settings.url = strings.TrimSuffix(h.Getenv("T3_URL"), "/")
+	case h.Getenv("HARA_LAN") == "1" && h.Look("portless") && host.Exists(portless):
 		settings.url = "https://hara.local"
 	default:
 		settings.url = settings.local
@@ -110,14 +115,6 @@ func (h host) t3Settings() (t3Settings, error) {
 	return settings, nil
 }
 
-func (h host) t3ClaudeHome() string {
-	return cmp.Or(h.getenv("T3_CLAUDE_HOME"), filepath.Join(h.home, ".claude-hara"))
-}
-
-func (h host) t3CursorHome() string {
-	return cmp.Or(h.getenv("T3_CURSOR_HOME"), filepath.Join(h.home, ".cursor"))
-}
-
 // caEnv names the certificate authority only when needed; an empty path is not "unset" to every client.
 func (settings t3Settings) caEnv() []string {
 	if settings.ca == "" {
@@ -127,23 +124,25 @@ func (settings t3Settings) caEnv() []string {
 	return []string{"NODE_EXTRA_CA_CERTS=" + settings.ca, "CODEX_CA_CERTIFICATE=" + settings.ca}
 }
 
-func (h host) t3Setup(settings t3Settings) error {
-	if err := h.installCodexConfig(filepath.Join(settings.codexHome, "config.toml"), settings.url+"/v1"); err != nil {
+func t3Setup(h host.Host, settings t3Settings) error {
+	codexConfig := filepath.Join(settings.codexHome, "config.toml")
+
+	if err := clients.InstallCodexConfig(h, codexConfig, settings.url+"/v1"); err != nil {
 		return err
 	}
 
-	h.log("- Codex home for T3 Code: %s (%s/v1)", filepath.Join(settings.codexHome, "config.toml"), settings.url)
+	h.Log("- Codex home for T3 Code: %s (%s/v1)", codexConfig, settings.url)
 
-	if err := h.t3Attribution(settings); err != nil {
+	if err := t3Attribution(h, settings); err != nil {
 		return err
 	}
 
-	if err := h.t3TailscalePort(settings); err != nil {
+	if err := t3TailscalePort(h, settings); err != nil {
 		return err
 	}
 
-	if settings.ca != "" && !exists(settings.ca) {
-		h.log("! %s is missing; run make portless, or set T3_URL=%s", settings.ca, settings.local)
+	if settings.ca != "" && !host.Exists(settings.ca) {
+		h.Log("! %s is missing; run make portless, or set T3_URL=%s", settings.ca, settings.local)
 	}
 
 	lines := []string{
@@ -155,7 +154,7 @@ func (h host) t3Setup(settings t3Settings) error {
 		"  CLAUDE_CONFIG_DIR path   " + settings.claudeHome,
 		"  Environment",
 		"    ANTHROPIC_BASE_URL     " + settings.url,
-		"    ANTHROPIC_AUTH_TOKEN   output of: " + filepath.Join(h.root, "bin", "hara") + " key claude-api-key   (Sensitive)",
+		"    ANTHROPIC_AUTH_TOKEN   output of: " + filepath.Join(h.Root, "bin", "hara") + " key claude-api-key   (Sensitive)",
 		"    ANTHROPIC_API_KEY      empty value",
 	}
 
@@ -170,7 +169,7 @@ func (h host) t3Setup(settings t3Settings) error {
 	}
 
 	lines = append(lines, "", "Tailscale HTTPS can now be switched on in T3 Code. Check both instances with: make t3 smoke")
-	h.log("%s", strings.Join(lines, "\n"))
+	h.Log("%s", strings.Join(lines, "\n"))
 
 	return nil
 }
@@ -180,7 +179,7 @@ func (h host) t3Setup(settings t3Settings) error {
 // skip the whole settings file. The Cursor CLI writes its own config, so a missing one is left for
 // it to create. Codex has no such setting: it credits itself only for a ChatGPT login, and the
 // Codex home here signs in with the Hara key. An attribution that is already set is kept.
-func (h host) t3Attribution(settings t3Settings) error {
+func t3Attribution(h host.Host, settings t3Settings) error {
 	for _, agent := range []agentAttribution{
 		{"Claude", settings.claudeHome, "settings.json", `{"commit":"","pr":"","sessionUrl":false}`, true},
 		{
@@ -191,7 +190,7 @@ func (h host) t3Attribution(settings t3Settings) error {
 			false,
 		},
 	} {
-		if err := h.hideAttribution(agent); err != nil {
+		if err := hideAttribution(h, agent); err != nil {
 			return err
 		}
 	}
@@ -199,12 +198,12 @@ func (h host) t3Attribution(settings t3Settings) error {
 	return nil
 }
 
-func (h host) hideAttribution(agent agentAttribution) error {
+func hideAttribution(h host.Host, agent agentAttribution) error {
 	path := filepath.Join(agent.home, agent.file)
 	content, err := os.ReadFile(path)
 
 	if errors.Is(err, os.ErrNotExist) && !agent.create {
-		h.log("- %s config not found at %s; run %s once and rerun", agent.name, path, agent.name)
+		h.Log("- %s config not found at %s; run %s once and rerun", agent.name, path, agent.name)
 
 		return nil
 	}
@@ -220,7 +219,7 @@ func (h host) hideAttribution(agent agentAttribution) error {
 	}
 
 	if _, ok := config["attribution"]; ok {
-		h.log("- %s attribution is already configured (%s)", agent.name, path)
+		h.Log("- %s attribution is already configured (%s)", agent.name, path)
 
 		return nil
 	}
@@ -232,15 +231,15 @@ func (h host) hideAttribution(agent agentAttribution) error {
 		return err
 	}
 
-	if err := privateDir(agent.home, h.root); err != nil {
+	if err := host.PrivateDir(agent.home, h.Root); err != nil {
 		return err
 	}
 
-	if err := writePrivate(path, append(updated, '\n')); err != nil {
+	if err := host.WritePrivate(path, append(updated, '\n')); err != nil {
 		return err
 	}
 
-	h.log("- %s commits and pull requests carry no attribution (%s)", agent.name, path)
+	h.Log("- %s commits and pull requests carry no attribution (%s)", agent.name, path)
 
 	return nil
 }
@@ -248,11 +247,11 @@ func (h host) hideAttribution(agent agentAttribution) error {
 // t3TailscalePort moves T3 Code's Tailscale Serve port. Portless in LAN mode listens on 443 on every
 // interface, the tailnet address included, so it answers T3 Code's Tailscale Serve URL with its own
 // certificate and a 404, and T3 Code turns the switch off.
-func (h host) t3TailscalePort(settings t3Settings) error {
+func t3TailscalePort(h host.Host, settings t3Settings) error {
 	content, err := os.ReadFile(settings.desktop)
 
 	if errors.Is(err, os.ErrNotExist) {
-		h.log("- T3 Code desktop settings not found at %s; open T3 Code once and rerun", settings.desktop)
+		h.Log("- T3 Code desktop settings not found at %s; open T3 Code once and rerun", settings.desktop)
 
 		return nil
 	}
@@ -269,7 +268,7 @@ func (h host) t3TailscalePort(settings t3Settings) error {
 
 	// A running T3 Code writes this file from memory, so leave it alone when nothing changes.
 	if string(desktop["tailscaleServePort"]) == strconv.Itoa(settings.port) {
-		h.log("- T3 Code already serves Tailscale HTTPS on port %d (%s)", settings.port, settings.desktop)
+		h.Log("- T3 Code already serves Tailscale HTTPS on port %d (%s)", settings.port, settings.desktop)
 
 		return nil
 	}
@@ -286,38 +285,38 @@ func (h host) t3TailscalePort(settings t3Settings) error {
 		return err
 	}
 
-	h.log("- T3 Code serves Tailscale HTTPS on port %d (%s)", settings.port, settings.desktop)
+	h.Log("- T3 Code serves Tailscale HTTPS on port %d (%s)", settings.port, settings.desktop)
 
 	return nil
 }
 
 // t3Smoke sends one Claude and one Codex request with the instance settings; it uses provider quota.
-func (h host) t3Smoke(settings t3Settings) error {
-	if !exists(filepath.Join(settings.codexHome, "config.toml")) {
+func t3Smoke(h host.Host, settings t3Settings) error {
+	if !host.Exists(filepath.Join(settings.codexHome, "config.toml")) {
 		return fmt.Errorf("no Codex home at %s; run: make t3", settings.codexHome)
 	}
 
-	if err := h.t3Claude(settings); err != nil {
+	if err := t3Claude(h, settings); err != nil {
 		return err
 	}
 
-	return h.checkCodex(codexCheck{
-		home:      settings.codexHome,
-		proxyURL:  settings.local,
-		hint:      "make t3",
-		installed: true,
-		env:       append(settings.caEnv(), "CODEX_HOME="+settings.codexHome),
+	return clients.CheckCodex(h, clients.CodexCheck{
+		Home:      settings.codexHome,
+		ProxyURL:  settings.local,
+		Hint:      "make t3",
+		Installed: true,
+		Env:       append(settings.caEnv(), "CODEX_HOME="+settings.codexHome),
 	})
 }
 
-func (h host) t3Claude(settings t3Settings) error {
-	if !h.look("claude") {
-		h.log("- claude is not installed; skipping the Claude check")
+func t3Claude(h host.Host, settings t3Settings) error {
+	if !h.Look("claude") {
+		h.Log("- claude is not installed; skipping the Claude check")
 
 		return nil
 	}
 
-	key, err := h.secret(apiField)
+	key, err := secrets.Read(h, secrets.APIField)
 
 	if err != nil {
 		return err
@@ -325,8 +324,8 @@ func (h host) t3Claude(settings t3Settings) error {
 
 	var out strings.Builder
 
-	model := cmp.Or(h.getenv("MODEL"), "claude-haiku-4-5-20251001")
-	cmd := h.command("claude", "-p", "--model", model, "Reply with exactly: pong")
+	model := cmp.Or(h.Getenv("MODEL"), "claude-haiku-4-5-20251001")
+	cmd := h.Command("claude", "-p", "--model", model, "Reply with exactly: pong")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &out, &out
 	cmd.Env = append(append(os.Environ(), settings.caEnv()...),
 		"CLAUDE_CONFIG_DIR="+settings.claudeHome,
@@ -335,19 +334,19 @@ func (h host) t3Claude(settings t3Settings) error {
 		"ANTHROPIC_API_KEY=",
 	)
 
-	if err := h.call(cmd); err != nil {
-		fmt.Fprint(h.stderr, out.String())
+	if err := h.Call(cmd); err != nil {
+		fmt.Fprint(h.Stderr, out.String())
 
 		return fmt.Errorf("the Claude request failed (%s)", settings.url)
 	}
 
 	if !slices.Contains(strings.Split(out.String(), "\n"), "pong") {
-		fmt.Fprint(h.stderr, out.String())
+		fmt.Fprint(h.Stderr, out.String())
 
 		return errors.New("Claude did not answer pong")
 	}
 
-	h.log("ok: Claude answered pong (%s)", settings.url)
+	h.Log("ok: Claude answered pong (%s)", settings.url)
 
 	return nil
 }
