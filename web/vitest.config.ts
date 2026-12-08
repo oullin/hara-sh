@@ -22,8 +22,9 @@ export default defineConfig({
 			thresholds: { 100: true },
 		},
 		environment: 'jsdom',
-		// Force a full rerun when the lockfile changes, alongside Vitest's defaults.
-		forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/package-lock.json'],
+		// Force a full rerun when the lockfile or a docs page changes, alongside Vitest's defaults:
+		// `--changed` cannot trace the pages that worker/docs.ts loads through import.meta.glob.
+		forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/package-lock.json', '**/docs/*.md'],
 		include: ['test/**/*.test.ts'],
 		restoreMocks: true,
 	},
