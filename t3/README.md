@@ -31,6 +31,34 @@ crashes too, enter `chrome://restart` in the address bar to restart Chrome.
 Then click the original link in T3 again and confirm the page loads in Chrome.
 If Chrome still crashes, see [Google's Chrome troubleshooting guide](https://support.google.com/chrome/answer/6098869).
 
+## T3 Code says "This T3 home is unavailable"
+
+The desktop app and the T3 background service cannot share a T3 home. A service
+installed alongside the app waits until the app quits, then starts its own
+server and locks the app out. It can also be an older version than the app.
+
+If the dialog names the background service, confirm that it is installed:
+
+```sh
+t3 service status
+```
+
+Uninstalling the service stops any agents it is running, so let them finish
+first. Then remove it, using your own path if your T3 home is not `~/.t3`:
+
+```sh
+t3 service uninstall --base-dir ~/.t3
+```
+
+Click **OK** to close the error dialog, then reopen T3 Code. The dialog stays
+open after the service is gone, and opening the app again only brings it back
+to the front. Check for threads that were interrupted and resume them.
+
+To prevent this, do not run `t3 service install` or `t3 up` for a T3 home that
+the desktop app uses; both set up the service. The app provides remote access
+itself while it is open. Use the service only where the desktop app does not run,
+or give it a separate `T3CODE_HOME` and pair the app with it.
+
 ## Encrypted recovery backup
 
 Install `age`, `sqlite3` and Go, then finish running agents and quit T3 Code.
