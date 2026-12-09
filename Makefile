@@ -95,7 +95,7 @@ $(HARA): $(HARA_SOURCES)
 	  docker run --rm -u "$$(id -u):$$(id -g)" -e CGO_ENABLED=0 -e GOCACHE=/tmp/go-cache \
 	    -e GOOS="$$(uname -s | tr '[:upper:]' '[:lower:]')" -e GOARCH="$$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" \
 	    -v "$(CURDIR)/scripts/hara:/src:ro" -v "$(@D):/out" -w /src \
-	    golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 go build -trimpath -o /out/hara .; \
+	    golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d go build -trimpath -o /out/hara .; \
 	fi
 
 init up portless down purge status logs claude/run claude/backup codex/profile codex/app codex/smoke codex/backup t3/setup t3/smoke t3/executor t3/backup skills/link skills/check skills/sync skills/schedule skills/unschedule code/panel: $(HARA)
