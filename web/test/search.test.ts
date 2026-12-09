@@ -46,18 +46,21 @@ describe('docs search', () => {
 	it('indexes every docs page and finds the one a question is about', async () => {
 		const bindings = env();
 
+		// Long pages split into several chunks, so the total changes as the docs grow.
+		const total = documents().length;
+
 		const indexed = await worker.fetch(index(), bindings);
 
 		expect(indexed.status).toBe(200);
 
 		expect(await indexed.json()).toEqual({
 			pages: 11,
-			vectors: 11,
+			vectors: total,
 		});
 		// Ten chunks per embedding request.
 		expect(
 			bindings.AI.inputs.map((input) => input.length),
-		).toEqual([10, 1]);
+		).toEqual([10, total - 10]);
 		expect(bindings.AI.inputs[0]![0]).toMatch(/^title: .+ \| text: # /);
 		expect(bindings.VECTORIZE.vectors.get('/networking#0')?.metadata).toEqual({
 			title: 'Network and TLS',
