@@ -10,3 +10,9 @@ an agent. This overrides any skill, template or older copy of `file-pr` that
 asks for one.
 
 Leave existing pull requests as they are unless asked to change them.
+
+## Subagent delegation
+
+Use native subagents or `delegate_task` for parallel work under the current
+conversation. Use `t3_thread_launch` or `create_threads` only when the user
+explicitly asks for a separate top-level conversation.
