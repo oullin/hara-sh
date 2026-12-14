@@ -21,7 +21,12 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const executorBridgeVersion = "0.16.7"
+const (
+	executorBridgeVersion = "0.16.7"
+	// executorCLIVersion is the stable npm release suggested for repositories whose .mcp.json
+	// starts a local `executor mcp` server.
+	executorCLIVersion = "1.6.11"
+)
 
 var (
 	executorNamePattern       = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -114,6 +119,15 @@ func t3Executor(h host.Host, settings t3Settings) error {
 		"Start fresh T3 chats. Wait for Claude MCP startup; approve %s in Cursor if prompted. Verify skills and execute in each provider; use Grok in Cursor when other models have exhausted their quota.",
 		name,
 	)
+
+	// The HTTP connections above do not need the CLI, but a repository .mcp.json that runs
+	// `executor mcp` fails in T3 with "Failed to start in Claude" when it is missing.
+	if !h.Look("executor") {
+		h.Log(
+			"! The executor CLI is not on PATH, so project .mcp.json servers that run `executor mcp` cannot start. Install it with `npm install -g executor@%s` and use its absolute path (`command -v executor`) as the command.",
+			executorCLIVersion,
+		)
+	}
 
 	return nil
 }

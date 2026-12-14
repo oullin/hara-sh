@@ -355,6 +355,24 @@ func TestExecutorNamesAndHeadersAreDynamicAndConnectionsStayIsolated(t *testing.
 	}
 }
 
+func TestExecutorWarnsWhenTheLocalCLIIsMissing(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		h, _, _ := executorTestHost(t)
+		look := h.Look
+		h.Look = func(name string) bool { return (name == "executor" && installed) || look(name) }
+
+		if err := Run(h.Host, []string{"executor"}); err != nil {
+			t.Fatal(err)
+		}
+
+		warned := strings.Contains(h.Out.String(), "npm install -g executor@"+executorCLIVersion)
+
+		if warned == installed {
+			t.Fatalf("installed=%v: unexpected CLI warning state: %s", installed, h.Out)
+		}
+	}
+}
+
 func TestExecutorHeadersRejectMalformedNamesAndValues(t *testing.T) {
 	for _, content := range []string{
 		"",
