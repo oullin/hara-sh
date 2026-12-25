@@ -40,6 +40,8 @@ portless alias hara 8318 --force
 
 Use the value of `HARA_INGRESS_PORT` if you change port 8318. Use the host's loopback proxy port for management and provider sign-in.
 
+To open the management panel at `https://hara.local/management.html`, set `HARA_LAN_TARGET=proxy` (for example in `$LOCAL_DIR/credentials.env`, together with `HARA_LAN=1`). The alias then points at the full proxy instead of the inference-only listener, so every device on the LAN can reach the management API, protected only by the management password. Leave it unset on shared networks.
+
 Starting the proxy on port 443 may ask for sudo. Run `sudo portless service install --lan` once to start it at boot instead. LAN mode exposes every app served by that instance. Client devices need mDNS and trust in its public CA; never transfer the private CA key.
 
 Host Node clients can set `NODE_EXTRA_CA_CERTS="$HOME/.portless/ca.pem"`. Codex reads `CODEX_CA_CERTIFICATE` instead. Neither uses the copy in the macOS keychain. Container tools do not inherit that CA or `.local` discovery; use the Docker service or Tailscale address.

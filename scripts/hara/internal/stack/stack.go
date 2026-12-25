@@ -168,6 +168,8 @@ func waitTailscale(h host.Host) {
 
 // portless serves https://hara.local in LAN mode; skipped when portless is not installed.
 // Starting the proxy on port 443 may ask for sudo unless `portless service install --lan` was run.
+// HARA_LAN_TARGET=proxy routes it to the full proxy, management panel included, instead of the
+// inference-only listener; the panel is then reachable from the LAN behind its password.
 func portless(h host.Host) error {
 	if !h.Look("portless") {
 		h.Log("portless not installed; skipping https://hara.local")
@@ -175,16 +177,26 @@ func portless(h host.Host) error {
 		return nil
 	}
 
-	published, err := h.Output(h.Compose("port", "ingress", "8318"))
+	service, port, listener := "ingress", "8318", "inference listener"
+
+	switch target := h.Getenv("HARA_LAN_TARGET"); target {
+	case "", "ingress":
+	case "proxy":
+		service, port, listener = "proxy", "8317", "proxy"
+	default:
+		return fmt.Errorf("HARA_LAN_TARGET %q: choose ingress or proxy", target)
+	}
+
+	published, err := h.Output(h.Compose("port", service, port))
 
 	if err != nil {
-		return fmt.Errorf("start the inference listener with make up: %w", err)
+		return fmt.Errorf("start the %s with make up: %w", listener, err)
 	}
 
 	address, ingressPort, err := net.SplitHostPort(strings.TrimSpace(published))
 
 	if err != nil || address != "127.0.0.1" || ingressPort == "" || ingressPort == "0" {
-		return errors.New("the inference listener must publish a loopback port; run make up")
+		return fmt.Errorf("the %s must publish a loopback port; run make up", listener)
 	}
 
 	if h.Call(h.Command("portless", "proxy", "start", "--lan")) != nil {

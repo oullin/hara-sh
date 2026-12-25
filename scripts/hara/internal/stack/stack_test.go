@@ -190,6 +190,37 @@ func TestUpStopsAtFailedPreparationOrReadiness(t *testing.T) {
 	}
 }
 
+func TestPortlessCanTargetTheFullProxy(t *testing.T) {
+	h := hosttest.New(t, map[string]string{"HARA_LAN_TARGET": "proxy"}, "portless")
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
+		if line == "compose port proxy 8317" {
+			fmt.Fprintln(cmd.Stdout, "127.0.0.1:9000")
+		}
+
+		return nil
+	}
+
+	if err := runStack(t, h.Host, "portless"); err != nil {
+		t.Fatal(err)
+	}
+
+	hosttest.AssertCalls(t, h.Fake.Calls,
+		"compose port proxy 8317",
+		"portless proxy start --lan",
+		"portless alias hara 9000 --force",
+	)
+
+	h = hosttest.New(t, map[string]string{"HARA_LAN_TARGET": "panel"}, "portless")
+
+	if err := runStack(t, h.Host, "portless"); err == nil || !strings.Contains(err.Error(), "choose ingress or proxy") {
+		t.Fatalf("err = %v", err)
+	}
+
+	if len(h.Fake.Calls) != 0 {
+		t.Fatalf("unexpected calls: %v", h.Fake.Calls)
+	}
+}
+
 func TestPortlessIsOptional(t *testing.T) {
 	h := hosttest.New(t, nil)
 
