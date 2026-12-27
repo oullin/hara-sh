@@ -93,7 +93,7 @@ It writes a Codex home that only uses Hara (`~/.codex-t3-hara`), turns off the c
 
 The separate Claude config directory keeps a cached Anthropic login from replacing the client key. The empty `ANTHROPIC_API_KEY` stops Claude Code from asking for one. The Codex home reads the key through `bin/hara key`, so it needs no ChatGPT login and no shadow home. Without a ChatGPT login, Codex adds no `Co-authored-by` trailer or "Generated with Codex" line either; with one, only the account's own setting turns them off, because Codex reads no configuration key for it.
 
-`make t3` uses `http://localhost:8317` by default. Set `HARA_LAN=1` to select a configured Portless URL or `T3_URL` to supply another address. The setup output includes the absolute CA path when needed. Pick models in the thread's model picker. `make ops models` lists them.
+`make t3` uses `http://localhost:8317` by default. With `HARA_LAN=1` and Portless configured, it uses `https://hara.local` or the name from [`HARA_LAN_NAME`](./networking#optional-lan-access). An explicit `T3_URL` takes precedence. The setup output includes the absolute CA path when needed. Pick models in the thread's model picker. `make ops models` lists them.
 
 Check both instances with real requests:
 

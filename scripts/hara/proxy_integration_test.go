@@ -54,8 +54,16 @@ func TestProxyImage(t *testing.T) {
 		}
 	})
 
-	t.Run("fast_credit_refusal_does_not_drain_pool", func(t *testing.T) {
+	t.Run("fast_requests_use_standard_speed_by_default", func(t *testing.T) {
 		lab := startProxyLab(t)
+		lab.setMode("require-standard")
+		lab.request(t, false, "fast")
+	})
+
+	t.Run("fast_credit_refusal_does_not_drain_pool", func(t *testing.T) {
+		// Exercise a private template that opts out of the standard-speed rule.
+		template := strings.Replace(proxyTemplate(t), `name: "claude-*"`, `name: "unused-*"`, 1)
+		lab := startProxyLabWithTemplate(t, template)
 		lab.setMode("credits")
 		status, body := lab.rawRequest(t, false, "fast")
 
@@ -231,6 +239,12 @@ func (lab *proxyLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if mode == "require-standard" && payload.Speed != "standard" {
+		http.Error(w, "expected standard speed", http.StatusBadRequest)
+
+		return
+	}
+
 	if mode == "credits" && payload.Speed == "fast" {
 		w.WriteHeader(429)
 		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for fast mode."}}`)
@@ -287,7 +301,25 @@ func dropProxyLabConnection(w http.ResponseWriter) {
 	}
 }
 
+func proxyTemplate(t *testing.T) string {
+	t.Helper()
+
+	template, err := os.ReadFile(filepath.Join("..", "..", "config.yaml"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(template)
+}
+
 func startProxyLab(t *testing.T) *proxyLab {
+	t.Helper()
+
+	return startProxyLabWithTemplate(t, proxyTemplate(t))
+}
+
+func startProxyLabWithTemplate(t *testing.T, template string) *proxyLab {
 	t.Helper()
 
 	lab := &proxyLab{client: &http.Client{Timeout: 30 * time.Second}}
@@ -326,17 +358,11 @@ func startProxyLab(t *testing.T) *proxyLab {
 		t.Fatal("could not find the Compose proxy image")
 	}
 
-	template, err := os.ReadFile(filepath.Join(root, "config.yaml"))
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	config := strings.NewReplacer(
 		"__API_KEY__", "synthetic-client-key",
 		"__MANAGEMENT_PASSWORD_BCRYPT__", "synthetic-management-password",
 		"/data/auths", "/test/auths",
-	).Replace(string(template))
+	).Replace(template)
 	config += "\napi-keys:\n  claude:\n"
 
 	for _, id := range []string{"a", "b"} {

@@ -31,7 +31,11 @@ Use tailnet ACLs to restrict access. The tailnet URL serves inference APIs and h
 
 ## Optional LAN access
 
-LAN access is opt-in. Run `make up`, then `make portless` to serve inference at `https://hara.local`. Set `HARA_LAN=1` to register the alias on each `make up`. Without Make, start the Compose stack first, then run:
+LAN access is opt-in. Run `make up`, then `make portless` to serve inference at `https://hara.local`. Set `HARA_LAN=1` to register the alias on each `make up`.
+
+If several computers share a network, give each a distinct name. For example, set `HARA_LAN_NAME=hara-laptop` and `HARA_LAN=1` in `~/.hara-sh/credentials.env` to use `https://hara-laptop.local` on that computer. When renaming an existing route, remove the old alias with `portless alias --remove hara` before running `make portless`. Run `portless hosts sync` on that computer if the old name remains in `/etc/hosts`. Run `make t3` to update the dedicated provider home, then update the URL in T3’s Claude settings to match.
+
+Without Make, start the Compose stack first, then run:
 
 ```bash
 portless proxy start --lan

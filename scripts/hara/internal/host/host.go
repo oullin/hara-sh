@@ -84,6 +84,11 @@ func (h Host) Port() string {
 	return cmp.Or(h.Getenv("HARA_PORT"), "8317")
 }
 
+// LANName is the DNS label registered by Portless on this computer.
+func (h Host) LANName() string {
+	return cmp.Or(h.Getenv("HARA_LAN_NAME"), "hara")
+}
+
 func (h Host) Compose(args ...string) *exec.Cmd {
 	return h.Command("docker", append([]string{
 		"compose",

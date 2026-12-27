@@ -69,6 +69,18 @@ func TestT3PicksTheProxyAddress(t *testing.T) {
 		t.Fatalf("portless: %+v", settings)
 	}
 
+	env["HARA_LAN_NAME"] = "hara-laptop"
+
+	if settings, _ := loadSettings(h.Host); settings.url != "https://hara-laptop.local" || settings.ca != ca {
+		t.Fatalf("custom Portless name: %+v", settings)
+	}
+
+	env["T3_URL"] = "https://example.ts.net"
+
+	if settings, _ := loadSettings(h.Host); settings.url != env["T3_URL"] || settings.ca != "" {
+		t.Fatalf("T3_URL must take precedence over LAN settings: %+v", settings)
+	}
+
 	if _, err := loadSettings(newT3Host(t, map[string]string{"T3_TAILSCALE_PORT": "443x"}).Host); err == nil {
 		t.Fatal("accepted an invalid Tailscale port")
 	}
@@ -270,6 +282,47 @@ func TestT3SetupHidesClaudeAttribution(t *testing.T) {
 
 	if err := Run(h.Host, nil); err == nil {
 		t.Error("rewrote Claude settings that are not a JSON object")
+	}
+}
+
+func TestClaudeLauncher(t *testing.T) {
+	const binary = "/opt/hara/t3/claude-portless.ts"
+	env := map[string]string{"T3_CLAUDE_BINARY": binary, "T3_URL": "https://hara-laptop.local"}
+	h := newT3Host(t, env, binary)
+
+	if err := Run(h.Host, nil); err != nil || !strings.Contains(h.Out.String(), binary) {
+		t.Fatalf("launcher missing from setup: %v, %s", err, h.Out)
+	}
+
+	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
+		switch {
+		case strings.HasSuffix(line, "tools key claude-api-key"):
+			fmt.Fprintln(cmd.Stdout, "client-key-value")
+		case strings.HasPrefix(line, binary+" "):
+			fmt.Fprintln(cmd.Stdout, "pong")
+		}
+
+		return nil
+	}
+
+	settings, err := loadSettings(h.Host)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := t3Claude(h.Host, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	call := binary + " -p --model claude-haiku-4-5-20251001 Reply with exactly: pong"
+
+	if !slices.Contains(h.Fake.Envs[call], "ANTHROPIC_BASE_URL="+env["T3_URL"]) {
+		t.Errorf("launcher did not get the configured URL: %v", h.Fake.Calls)
+	}
+
+	if err := t3Claude(newT3Host(t, env).Host, settings); err == nil {
+		t.Fatal("skipped a missing explicit launcher")
 	}
 }
 

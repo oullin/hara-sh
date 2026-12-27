@@ -18,6 +18,7 @@ type setting struct {
 }
 
 var (
+	lanLabel       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	settingName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	settingDefault = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*):=(.*)\}$`)
 )
@@ -73,6 +74,10 @@ func Configure(home string, getenv func(string) string, setenv func(string, stri
 		if err := setenv(setting.name, setting.value); err != nil {
 			return "", err
 		}
+	}
+
+	if name := getenv("HARA_LAN_NAME"); name != "" && !lanLabel.MatchString(name) {
+		return "", errors.New("HARA_LAN_NAME must be a single lowercase DNS label without .local")
 	}
 
 	for _, setting := range [][2]string{

@@ -43,22 +43,11 @@ Provider cooldowns survive restarts. Use an eligible account/model or wait for t
 
 ## Claude repeatedly returns 429
 
-Read the upstream error in **Logs → Error Request Logs**. `Usage credits are required for fast mode.` means the request selected paid fast mode, even if the subscription still has ordinary quota. Hara preserves the client's speed selection; the proxy cannot supply missing usage credits.
+Read the upstream error in **Logs → Error Request Logs**. `Usage credits are required for fast mode.` means the request selected paid fast mode, even if the subscription still has ordinary quota. The default template forces standard speed for `claude-*` requests. If a client still gets this error, check whether your running proxy uses an older or private template.
 
-To use fast mode, enable and fund **Usage credits** in Claude's **Settings → Usage**, and check the spending limit. Work accounts may need a billing administrator to replenish credits or an organization Owner to enable fast mode. Every account receiving fast requests needs the required credits and access; an account without them can still serve standard requests. See [Anthropic's fast-mode requirements](https://code.claude.com/docs/en/fast-mode#requirements).
+To use fast mode, remove the Claude speed override from your private template, run `make up`, then enable and fund **Usage credits** in Claude's **Settings → Usage**, and check the spending limit. Work accounts may need a billing administrator to replenish credits or an organization Owner to enable fast mode. Every account receiving fast requests needs the required credits and access; an account without them can still serve standard requests. See [Anthropic's fast-mode requirements](https://code.claude.com/docs/en/fast-mode#requirements).
 
-If you need service while credits are unavailable, turn off `/fast` in the client. To enforce standard speed across clients temporarily, add this under the existing `requests.payload` section of your configuration template, then apply it with `make up`:
-
-```yaml
-override:
-    - models:
-          - name: 'claude-*'
-            protocol: 'claude'
-      params:
-          speed: 'standard'
-```
-
-Remove this override once the accounts have fast-mode credits; leaving it in place forces standard speed even when the client requests fast mode.
+To restore standard speed, copy the Claude rule from `requests.payload.override` in the repository’s `config.yaml` into your template and run `make up`.
 
 Other 429 responses can indicate genuine rate or usage limits. Respect their retry/reset times; changing speed does not restore exhausted quota. The pinned proxy includes fixes that preserve cooldowns during concurrent requests and credential-file updates, and distinguish short per-minute limits from billing resets.
 
@@ -87,6 +76,20 @@ Authorise the device and check MagicDNS, HTTPS certificates, ACLs, and client ta
 ## hara.local does not respond
 
 Run `make portless`, then `portless doctor`. The portless proxy must run in LAN mode; after a reboot, it only returns if you installed it with `sudo portless service install --lan`. Node clients also need `NODE_EXTRA_CA_CERTS="$HOME/.portless/ca.pem"`.
+
+### Claude times out on a local Portless URL
+
+Check `portless list` on the computer running T3. If two computers share a name, [give each its own LAN name](./networking#optional-lan-access) and run `portless hosts sync`. Check the inference route with `curl https://hara.local/healthz`, substituting your hostname. The management panel lives at `http://localhost:8317/management.html` on the host. A 404 for that page on the LAN is expected.
+
+If HTTPS works but Claude still times out, try the optional launcher on the **same computer** as Portless. It requires Node 22.18+ or 24.2+ and `claude` on the executable search path. From the checkout, run:
+
+```bash
+T3_CLAUDE_BINARY="$PWD/t3/claude-portless.ts" make t3 smoke
+```
+
+Set the same absolute path in T3’s Claude **Binary path** and in `T3_CLAUDE_BINARY` in `~/.hara-sh/credentials.env` for future setup and smoke checks. Keep the HTTPS URL and CA certificate. To revert, switch the binary back to `claude` and remove the setting.
+
+The launcher opens a temporary loopback proxy for the configured `https://<name>.local` origin on port 443. Claude still verifies the certificate. Use it only without an existing HTTPS proxy. Child tools inherit the proxy, which refuses other destinations unless they bypass it. Add any other required domains to `NO_PROXY` and keep the Hara name out of that list.
 
 ## T3 Code's Tailscale HTTPS switch turns itself off
 

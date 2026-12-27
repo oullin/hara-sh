@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,11 +167,11 @@ func waitTailscale(h host.Host) {
 	}
 }
 
-// portless serves https://hara.local in LAN mode; skipped when portless is not installed.
+// portless serves the configured .local name in LAN mode; skipped when portless is not installed.
 // Starting the proxy on port 443 may ask for sudo unless `portless service install --lan` was run.
 func portless(h host.Host) error {
 	if !h.Look("portless") {
-		h.Log("portless not installed; skipping https://hara.local")
+		h.Log("portless not installed; skipping https://%s.local", h.LANName())
 
 		return nil
 	}
@@ -188,22 +189,26 @@ func portless(h host.Host) error {
 	}
 
 	if h.Call(h.Command("portless", "proxy", "start", "--lan")) != nil {
-		h.Log("! portless proxy did not start; https://hara.local is unavailable")
+		h.Log("! portless proxy did not start; https://%s.local is unavailable", h.LANName())
 
 		return nil
 	}
 
-	return h.Call(h.Command("portless", "alias", "hara", ingressPort, "--force"))
+	return h.Call(h.Command("portless", "alias", h.LANName(), ingressPort, "--force"))
 }
 
-// Older installs pointed this alias directly at the management listener.
-func removePortlessAlias(h host.Host) error {
+// Older installs pointed hara.local at management. Always clean it up, even after a rename.
+func portlessAliases(h host.Host) []string {
 	if !h.Look("portless") {
 		return nil
 	}
 
+	return slices.Compact([]string{"hara", h.LANName()})
+}
+
+func removePortlessAlias(h host.Host, name string) error {
 	var stderr bytes.Buffer
-	command := h.Command("portless", "alias", "--remove", "hara")
+	command := h.Command("portless", "alias", "--remove", name)
 	command.Stderr = &stderr
 
 	if err := h.Call(command); err != nil && !strings.Contains(stderr.String(), "No alias found for") {
@@ -231,8 +236,10 @@ func up(h host.Host) error {
 		}
 	}
 
-	if err := removePortlessAlias(h); err != nil {
-		return err
+	for _, name := range portlessAliases(h) {
+		if err := removePortlessAlias(h, name); err != nil {
+			return err
+		}
 	}
 
 	if err := h.Call(
@@ -282,8 +289,8 @@ func purge(h host.Host) error {
 		return err
 	}
 
-	if h.Look("portless") {
-		_ = h.Call(h.Command("portless", "alias", "--remove", "hara"))
+	for _, name := range portlessAliases(h) {
+		_ = removePortlessAlias(h, name)
 	}
 
 	h.Log("Private state kept in %s; delete it yourself to remove keys and provider logins.", h.State)
