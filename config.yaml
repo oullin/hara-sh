@@ -90,6 +90,13 @@ requests:
             protocol: "codex"
         params:
           service_tier: "priority"
+    # Keep Claude on standard speed across the pool, even when a client requests Fast mode.
+    override:
+      - models:
+          - name: "claude-*"
+            protocol: "claude"
+        params:
+          speed: "standard"
 
 upstream:
   codex:

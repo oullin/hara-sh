@@ -43,22 +43,11 @@ Provider cooldowns survive restarts. Use an eligible account/model or wait for t
 
 ## Claude repeatedly returns 429
 
-Read the upstream error in **Logs → Error Request Logs**. `Usage credits are required for fast mode.` means the request selected paid fast mode, even if the subscription still has ordinary quota. Hara preserves the client's speed selection; the proxy cannot supply missing usage credits.
+Read the upstream error in **Logs → Error Request Logs**. `Usage credits are required for fast mode.` means the request selected paid fast mode, even if the subscription still has ordinary quota. The default template forces standard speed for `claude-*` requests. If a client still gets this error, check whether your running proxy uses an older or private template.
 
-To use fast mode, enable and fund **Usage credits** in Claude's **Settings → Usage**, and check the spending limit. Work accounts may need a billing administrator to replenish credits or an organization Owner to enable fast mode. Every account receiving fast requests needs the required credits and access; an account without them can still serve standard requests. See [Anthropic's fast-mode requirements](https://code.claude.com/docs/en/fast-mode#requirements).
+To use fast mode, remove the Claude speed override from your private template, run `make up`, then enable and fund **Usage credits** in Claude's **Settings → Usage**, and check the spending limit. Work accounts may need a billing administrator to replenish credits or an organization Owner to enable fast mode. Every account receiving fast requests needs the required credits and access; an account without them can still serve standard requests. See [Anthropic's fast-mode requirements](https://code.claude.com/docs/en/fast-mode#requirements).
 
-If you need service while credits are unavailable, turn off `/fast` in the client. To enforce standard speed across clients temporarily, add this under the existing `requests.payload` section of your configuration template, then apply it with `make up`:
-
-```yaml
-override:
-    - models:
-          - name: 'claude-*'
-            protocol: 'claude'
-      params:
-          speed: 'standard'
-```
-
-Remove this override once the accounts have fast-mode credits; leaving it in place forces standard speed even when the client requests fast mode.
+To restore standard speed, copy the Claude rule from `requests.payload.override` in the repository’s `config.yaml` into your template and run `make up`.
 
 Other 429 responses can indicate genuine rate or usage limits. Respect their retry/reset times; changing speed does not restore exhausted quota. The pinned proxy includes fixes that preserve cooldowns during concurrent requests and credential-file updates, and distinguish short per-minute limits from billing resets.
 
