@@ -77,6 +77,20 @@ Authorise the device and check MagicDNS, HTTPS certificates, ACLs, and client ta
 
 Run `make portless`, then `portless doctor`. The portless proxy must run in LAN mode; after a reboot, it only returns if you installed it with `sudo portless service install --lan`. Node clients also need `NODE_EXTRA_CA_CERTS="$HOME/.portless/ca.pem"`.
 
+### Claude times out on a local Portless URL
+
+Check `portless list` on the computer running T3. If two computers share a name, [give each its own LAN name](./networking#optional-lan-access) and run `portless hosts sync`. Check the inference route with `curl https://hara.local/healthz`, substituting your hostname. The management panel lives at `http://localhost:8317/management.html` on the host. A 404 for that page on the LAN is expected.
+
+If HTTPS works but Claude still times out, try the optional launcher on the **same computer** as Portless. It requires Node 22.18+ or 24.2+ and `claude` on the executable search path. From the checkout, run:
+
+```bash
+T3_CLAUDE_BINARY="$PWD/t3/claude-portless.ts" make t3 smoke
+```
+
+Set the same absolute path in T3’s Claude **Binary path** and in `T3_CLAUDE_BINARY` in `~/.hara-sh/credentials.env` for future setup and smoke checks. Keep the HTTPS URL and CA certificate. To revert, switch the binary back to `claude` and remove the setting.
+
+The launcher opens a temporary loopback proxy for the configured `https://<name>.local` origin on port 443. Claude still verifies the certificate. Use it only without an existing HTTPS proxy. Child tools inherit the proxy, which refuses other destinations unless they bypass it. Add any other required domains to `NO_PROXY` and keep the Hara name out of that list.
+
 ## T3 Code's Tailscale HTTPS switch turns itself off
 
 Portless in LAN mode holds port 443 on the host's tailnet address. Run `make t3`, quit T3 Code with Cmd-Q, reopen it, and switch Tailscale HTTPS on again. T3 Code then serves `https://<host>.<your-tailnet>.ts.net:8443`; `T3_TAILSCALE_PORT=` picks another free port. Check it with `tailscale serve status`.

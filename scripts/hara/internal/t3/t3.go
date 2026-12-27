@@ -21,14 +21,15 @@ import (
 // t3Settings are T3 Code's provider settings; its Claude and Codex instances run the CLIs, so each
 // one gets the proxy URL and key the same way `make claude` and `make codex` do.
 type t3Settings struct {
-	url        string
-	local      string
-	ca         string
-	codexHome  string
-	claudeHome string
-	cursorHome string
-	desktop    string
-	port       int
+	url          string
+	local        string
+	ca           string
+	codexHome    string
+	claudeHome   string
+	claudeBinary string
+	cursorHome   string
+	desktop      string
+	port         int
 }
 
 // agentAttribution is one provider's switch for the credit lines it adds to commits and pull requests.
@@ -42,6 +43,7 @@ type agentAttribution struct {
 
 // t3 prepares (setup) or checks (smoke) T3 Code's provider instances.
 // Env: T3_URL (default http://localhost:8317, or the Portless URL with HARA_LAN=1),
+// T3_CLAUDE_BINARY (default claude),
 // T3_CODEX_HOME (default ~/.codex-t3-hara), T3_CLAUDE_HOME (default ~/.claude-hara), T3_CURSOR_HOME (default
 // ~/.cursor),
 // T3_HOME (default ~/.t3), T3_TAILSCALE_PORT (default 8443), MODEL (Claude model for smoke).
@@ -81,11 +83,12 @@ func Run(h host.Host, args []string) error {
 func loadSettings(h host.Host) (t3Settings, error) {
 	portless := filepath.Join(h.Home, ".portless", "ca.pem")
 	settings := t3Settings{
-		local:      "http://localhost:" + h.Port(),
-		codexHome:  cmp.Or(h.Getenv("T3_CODEX_HOME"), filepath.Join(h.Home, ".codex-t3-hara")),
-		claudeHome: h.T3ClaudeHome(),
-		cursorHome: h.T3CursorHome(),
-		desktop:    filepath.Join(cmp.Or(h.Getenv("T3_HOME"), filepath.Join(h.Home, ".t3")), "userdata", "desktop-settings.json"),
+		local:        "http://localhost:" + h.Port(),
+		codexHome:    cmp.Or(h.Getenv("T3_CODEX_HOME"), filepath.Join(h.Home, ".codex-t3-hara")),
+		claudeHome:   h.T3ClaudeHome(),
+		claudeBinary: cmp.Or(h.Getenv("T3_CLAUDE_BINARY"), "claude"),
+		cursorHome:   h.T3CursorHome(),
+		desktop:      filepath.Join(cmp.Or(h.Getenv("T3_HOME"), filepath.Join(h.Home, ".t3")), "userdata", "desktop-settings.json"),
 	}
 
 	port, err := strconv.Atoi(cmp.Or(h.Getenv("T3_TAILSCALE_PORT"), "8443"))
@@ -151,6 +154,7 @@ func t3Setup(h host.Host, settings t3Settings) error {
 		"Then add two provider instances in Settings -> Providers:",
 		"",
 		"Claude",
+		"  Binary path              " + settings.claudeBinary,
 		"  CLAUDE_CONFIG_DIR path   " + settings.claudeHome,
 		"  Environment",
 		"    ANTHROPIC_BASE_URL     " + settings.url,
@@ -310,7 +314,11 @@ func t3Smoke(h host.Host, settings t3Settings) error {
 }
 
 func t3Claude(h host.Host, settings t3Settings) error {
-	if !h.Look("claude") {
+	if !h.Look(settings.claudeBinary) {
+		if settings.claudeBinary != "claude" {
+			return fmt.Errorf("T3_CLAUDE_BINARY is unavailable: %s", settings.claudeBinary)
+		}
+
 		h.Log("- claude is not installed; skipping the Claude check")
 
 		return nil
@@ -325,7 +333,7 @@ func t3Claude(h host.Host, settings t3Settings) error {
 	var out strings.Builder
 
 	model := cmp.Or(h.Getenv("MODEL"), "claude-haiku-4-5-20251001")
-	cmd := h.Command("claude", "-p", "--model", model, "Reply with exactly: pong")
+	cmd := h.Command(settings.claudeBinary, "-p", "--model", model, "Reply with exactly: pong")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &out, &out
 	cmd.Env = append(append(os.Environ(), settings.caEnv()...),
 		"CLAUDE_CONFIG_DIR="+settings.claudeHome,

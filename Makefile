@@ -256,6 +256,7 @@ web/deploy:
 
 # What CI runs (.github/workflows/ci.yml). Formatting and lint stay in `make format-all`.
 code/check: code/test code/public
+	node --test t3/claude-portless.test.ts
 	cd web && npm run build && npm run coverage $(if $(VITEST_ARGS),-- $(VITEST_ARGS))
 
 # The one fmtkit target (settings in fmtkit.toml); go vet runs for every Go module.

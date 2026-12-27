@@ -111,8 +111,10 @@ func TestUpStartsTheStackAndOptInPortless(t *testing.T) {
 	h := hosttest.New(
 		t,
 		map[string]string{
-			"HARA_PORT": "9000", "HARA_INGRESS_PORT": "9001",
-			"HARA_LAN": "1", "HARA_LAN_NAME": "hara-laptop",
+			"HARA_PORT":         "9000",
+			"HARA_INGRESS_PORT": "9001",
+			"HARA_LAN":          "1",
+			"HARA_LAN_NAME":     "hara-laptop",
 		},
 		"portless",
 	)
@@ -132,6 +134,7 @@ func TestUpStartsTheStackAndOptInPortless(t *testing.T) {
 		"docker info",
 		"compose config --quiet",
 		"compose build init proxy",
+		"portless alias --remove hara",
 		"portless alias --remove hara-laptop",
 		"compose up -d --no-build --force-recreate --wait --wait-timeout 60",
 		"compose run --rm --no-deps -T tools health",
@@ -149,7 +152,7 @@ func TestUpStartsTheStackAndOptInPortless(t *testing.T) {
 }
 
 func TestUpRemovesLegacyPortlessAliasWithoutEnablingLAN(t *testing.T) {
-	h := hosttest.New(t, nil, "portless")
+	h := hosttest.New(t, map[string]string{"HARA_LAN_NAME": "hara-laptop"}, "portless")
 	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
 		if line == "portless alias --remove hara" {
 			fmt.Fprintln(cmd.Stderr, `Error: No alias found for "hara.local".`)
@@ -165,6 +168,7 @@ func TestUpRemovesLegacyPortlessAliasWithoutEnablingLAN(t *testing.T) {
 	}
 
 	if !slices.Contains(h.Fake.Calls, "portless alias --remove hara") ||
+		!slices.Contains(h.Fake.Calls, "portless alias --remove hara-laptop") ||
 		slices.Contains(h.Fake.Calls, "portless proxy start --lan") {
 		t.Fatalf("unexpected Portless calls: %v", h.Fake.Calls)
 	}
