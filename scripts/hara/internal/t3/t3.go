@@ -41,7 +41,7 @@ type agentAttribution struct {
 }
 
 // t3 prepares (setup) or checks (smoke) T3 Code's provider instances.
-// Env: T3_URL (default http://localhost:8317, or https://hara.local with HARA_LAN=1 and Portless),
+// Env: T3_URL (default http://localhost:8317, or the Portless URL with HARA_LAN=1),
 // T3_CODEX_HOME (default ~/.codex-t3-hara), T3_CLAUDE_HOME (default ~/.claude-hara), T3_CURSOR_HOME (default
 // ~/.cursor),
 // T3_HOME (default ~/.t3), T3_TAILSCALE_PORT (default 8443), MODEL (Claude model for smoke).
@@ -100,12 +100,12 @@ func loadSettings(h host.Host) (t3Settings, error) {
 	case h.Getenv("T3_URL") != "":
 		settings.url = strings.TrimSuffix(h.Getenv("T3_URL"), "/")
 	case h.Getenv("HARA_LAN") == "1" && h.Look("portless") && host.Exists(portless):
-		settings.url = "https://hara.local"
+		settings.url = "https://" + h.LANName() + ".local"
 	default:
 		settings.url = settings.local
 	}
 
-	// Only hara.local needs a certificate authority named: localhost is plain HTTP, and Tailscale
+	// Only a .local HTTPS endpoint needs a certificate authority named: localhost is plain HTTP, and Tailscale
 	// certificates are publicly trusted. Claude Code and Codex ignore the macOS keychain's copy.
 	if parsed, err := url.Parse(settings.url); err == nil && parsed.Scheme == "https" &&
 		strings.HasSuffix(parsed.Hostname(), ".local") {

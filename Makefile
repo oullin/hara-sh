@@ -75,9 +75,9 @@ help:
 	  'make <area> [action]                                                 the first action is the default' \
 	  '' \
 	  '  up        Start Docker services, initialize private keys, apply config.yaml, then status' \
-	  '  portless  Opt in to serving inference at https://hara.local in LAN mode' \
+	  '  portless  Opt in to serving inference in LAN mode (HARA_LAN_NAME defaults to hara)' \
 	  '  down      Stop the proxy (credentials, logins and Tailscale identity kept)' \
-	  '  purge     Remove containers, networks, images, build cache and the hara.local route (private state kept)' \
+	  '  purge     Remove containers, networks, images, build cache and the configured Portless route (private state kept)' \
 	  '  status    Check containers, proxy, panel, keys and accounts; print available addresses' \
 	  '  logs      Follow the container logs: all, or one of $(SERVICES) (Ctrl-C to stop)' \
 	  '' \

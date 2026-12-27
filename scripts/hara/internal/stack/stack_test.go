@@ -110,7 +110,10 @@ func TestUpStopsWithoutDocker(t *testing.T) {
 func TestUpStartsTheStackAndOptInPortless(t *testing.T) {
 	h := hosttest.New(
 		t,
-		map[string]string{"HARA_PORT": "9000", "HARA_INGRESS_PORT": "9001", "HARA_LAN": "1"},
+		map[string]string{
+			"HARA_PORT": "9000", "HARA_INGRESS_PORT": "9001",
+			"HARA_LAN": "1", "HARA_LAN_NAME": "hara-laptop",
+		},
 		"portless",
 	)
 	h.Fake.Respond = func(line string, cmd *exec.Cmd) error {
@@ -129,12 +132,12 @@ func TestUpStartsTheStackAndOptInPortless(t *testing.T) {
 		"docker info",
 		"compose config --quiet",
 		"compose build init proxy",
-		"portless alias --remove hara",
+		"portless alias --remove hara-laptop",
 		"compose up -d --no-build --force-recreate --wait --wait-timeout 60",
 		"compose run --rm --no-deps -T tools health",
 		"compose port ingress 8318",
 		"portless proxy start --lan",
-		"portless alias hara 9001 --force",
+		"portless alias hara-laptop 9001 --force",
 		"compose ps",
 		"compose run --rm --no-deps -T tools status",
 		"compose --profile tailscale ps -q --status running tailscale",

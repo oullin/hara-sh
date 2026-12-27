@@ -166,11 +166,11 @@ func waitTailscale(h host.Host) {
 	}
 }
 
-// portless serves https://hara.local in LAN mode; skipped when portless is not installed.
+// portless serves the configured .local name in LAN mode; skipped when portless is not installed.
 // Starting the proxy on port 443 may ask for sudo unless `portless service install --lan` was run.
 func portless(h host.Host) error {
 	if !h.Look("portless") {
-		h.Log("portless not installed; skipping https://hara.local")
+		h.Log("portless not installed; skipping https://%s.local", h.LANName())
 
 		return nil
 	}
@@ -188,12 +188,12 @@ func portless(h host.Host) error {
 	}
 
 	if h.Call(h.Command("portless", "proxy", "start", "--lan")) != nil {
-		h.Log("! portless proxy did not start; https://hara.local is unavailable")
+		h.Log("! portless proxy did not start; https://%s.local is unavailable", h.LANName())
 
 		return nil
 	}
 
-	return h.Call(h.Command("portless", "alias", "hara", ingressPort, "--force"))
+	return h.Call(h.Command("portless", "alias", h.LANName(), ingressPort, "--force"))
 }
 
 // Older installs pointed this alias directly at the management listener.
@@ -203,7 +203,7 @@ func removePortlessAlias(h host.Host) error {
 	}
 
 	var stderr bytes.Buffer
-	command := h.Command("portless", "alias", "--remove", "hara")
+	command := h.Command("portless", "alias", "--remove", h.LANName())
 	command.Stderr = &stderr
 
 	if err := h.Call(command); err != nil && !strings.Contains(stderr.String(), "No alias found for") {
@@ -283,7 +283,7 @@ func purge(h host.Host) error {
 	}
 
 	if h.Look("portless") {
-		_ = h.Call(h.Command("portless", "alias", "--remove", "hara"))
+		_ = h.Call(h.Command("portless", "alias", "--remove", h.LANName()))
 	}
 
 	h.Log("Private state kept in %s; delete it yourself to remove keys and provider logins.", h.State)

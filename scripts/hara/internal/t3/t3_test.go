@@ -69,6 +69,18 @@ func TestT3PicksTheProxyAddress(t *testing.T) {
 		t.Fatalf("portless: %+v", settings)
 	}
 
+	env["HARA_LAN_NAME"] = "hara-laptop"
+
+	if settings, _ := loadSettings(h.Host); settings.url != "https://hara-laptop.local" || settings.ca != ca {
+		t.Fatalf("custom Portless name: %+v", settings)
+	}
+
+	env["T3_URL"] = "https://example.ts.net"
+
+	if settings, _ := loadSettings(h.Host); settings.url != env["T3_URL"] || settings.ca != "" {
+		t.Fatalf("T3_URL must take precedence over LAN settings: %+v", settings)
+	}
+
 	if _, err := loadSettings(newT3Host(t, map[string]string{"T3_TAILSCALE_PORT": "443x"}).Host); err == nil {
 		t.Fatal("accepted an invalid Tailscale port")
 	}

@@ -20,6 +20,7 @@ The initialiser renders `$LOCAL_DIR/proxy/config.yaml`, replacing `__API_KEY__` 
 | `HARA_PORT`            | `8317`                   | Published host port                                        |
 | `HARA_INGRESS_PORT`    | `8318`                   | Loopback port for the inference-only listener              |
 | `HARA_LAN`             | unset                    | Set to `1` to register the Portless LAN alias on `make up` |
+| `HARA_LAN_NAME`        | `hara`                   | Portless name without `.local`, unique on the LAN          |
 | `HARA_CONFIG_TEMPLATE` | Repository `config.yaml` | Absolute path to a private template                        |
 | `TZ`                   | `UTC`                    | Container timezone                                         |
 | `COMPOSE_PROFILES`     | unset                    | `tailscale` enables private HTTPS                          |
@@ -80,6 +81,7 @@ Each line is `NAME=value`, `export NAME=value` or `: "${NAME:=value}"`; comments
 
 - Round-robin for new sessions; one-hour affinity for conversations and subagents.
 - Persistent, model-specific cooldowns; at most five seconds between retries when all accounts are cooling down.
+- `speed: standard` for Claude models, even when the client requests fast mode. Remove the Claude override in a private template to allow fast mode.
 - `service_tier: priority` for Codex models. Remove that payload rule for standard-tier usage.
 - Application log files are capped at 512 MB. `server.commercial-mode: true` disables request and response body logging, including error captures.
 

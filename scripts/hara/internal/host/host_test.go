@@ -86,6 +86,19 @@ func TestConfigureDefaultsAndRejections(t *testing.T) {
 	}
 }
 
+func TestConfigureRejectsInvalidLANNames(t *testing.T) {
+	for _, name := range []string{"-force", "name.local", "end-", strings.Repeat("a", 64)} {
+		env := map[string]string{"HARA_LAN_NAME": name}
+		getenv := func(k string) string { return env[k] }
+		setenv := func(k, v string) error { env[k] = v; return nil }
+		_, err := Configure(t.TempDir(), getenv, setenv)
+
+		if err == nil || !strings.Contains(err.Error(), "HARA_LAN_NAME") {
+			t.Errorf("invalid LAN name %q: %v", name, err)
+		}
+	}
+}
+
 func TestPrivateDirRefusesTheCheckout(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "state")
